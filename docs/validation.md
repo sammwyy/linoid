@@ -100,10 +100,14 @@ read through the content URI, and reject symlinks and parent traversal.
 This exercises the provider under Core's UID, not a third-party editor's UI.
 
 The updated APK reopened the existing profile with no optional access
-required. The two-step setup from an empty installation, system notification
-prompt, special all-files grant and revocation, removable storage, external
-picker interactions and full reconnect smoke test remain unverified on this
-build. No permissions were granted by ADB.
+required. After the user enabled notifications and all-files access in
+Android, Core exposed `/mnt/android/storage` pointing to `/storage/emulated/0`.
+The same Bash PID created a unique temporary file in
+`/mnt/android/storage/Download`, wrote and read a test string, then removed
+that file. No session restart or ADB permission grant was needed. The
+environment variable is still a launch-time snapshot. The two-step setup
+from an empty installation, permission revocation, removable storage, external
+picker interactions and full reconnect smoke test remain unverified on this build.
 
 To repeat the provider test, prepare Fedora, stop the runtime, select an
 idle device and run:
