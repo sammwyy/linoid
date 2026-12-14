@@ -1,5 +1,6 @@
 # Android can expose the same app data as both /data/data and /data/user/0.
 __physical_root=$(builtin cd -- "$LINOID_ROOT" && builtin pwd -P)
+export LINOID_PHYSICAL_ROOT="$__physical_root"
 export RPM_CONFIGDIR="$LINOID_ROOT/usr/lib/rpm"
 export DNF5_PLUGINS_DIR="$LINOID_ROOT/usr/lib64/dnf5/plugins"
 export CURL_CA_BUNDLE="$LINOID_ROOT/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
@@ -13,7 +14,12 @@ __linux_elf() {
     local binary=$1 name=$2
     shift 2
     local -a opts=()
-    if [[ -n ${LINOID_NSS:-} ]]; then opts+=(--preload "$LINOID_NSS"); fi
+    local preload=${LINOID_NSS:-}
+    # Package managers already receive an explicit installroot or DB path.
+    if [[ -n ${LINOID_PATHS:-} && $name != dnf5 && $name != rpmkeys ]]; then
+        preload="${preload:+$preload:}$LINOID_PATHS"
+    fi
+    if [[ -n $preload ]]; then opts+=(--preload "$preload"); fi
     "$LOADER" --library-path "$LIBS:$LINOID_ROOT/usr/lib64:$LINOID_ROOT/opt/linoid/lib64:$LINOID_ROOT/opt/linoid/lib" \
         "${opts[@]}" --argv0 "$name" "$binary" "$@"
 }
@@ -63,6 +69,8 @@ __fedora() {
     shift
     local -a args=()
     if [[ $program == ls || $program == grep ]]; then args+=(--color=auto); fi
+    # Some coreutils use direct syscalls or link/rename variants that do
+    # not cross the compatibility library. Keep translating their operands.
     for arg in "$@"; do
         case "$program" in
             cat|ls|head|tail|wc|mkdir|touch|cp|mv|rm|stat|ln|readlink|realpath|df|du|chmod|tee|rmdir|tac|find|sha256sum|md5sum)
@@ -74,7 +82,11 @@ __fedora() {
         esac
         args+=("$arg")
     done
-    "$LOADER" --library-path "$LIBS" --argv0 "$program" "$PAYLOAD/lib$program.so" "${args[@]}"
+    if [[ -n ${LINOID_PATHS:-} && $program != rpm ]]; then
+        __linux_elf "$PAYLOAD/lib$program.so" "$program" "${args[@]}"
+    else
+        "$LOADER" --library-path "$LIBS" --argv0 "$program" "$PAYLOAD/lib$program.so" "${args[@]}"
+    fi
 }
 
 cd() {

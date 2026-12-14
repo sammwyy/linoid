@@ -78,7 +78,7 @@ tasks.register('consoleLibc', Exec) {
     commandLine script, output
 }
 
-def support = ['resolver': 'libnss_linoid.so.2', 'rpm-path': 'librpm-path.so'].collect { name, soname ->
+def support = ['resolver': 'libnss_linoid.so.2', 'rpm-path': 'librpm-path.so', 'paths': 'libpaths.so'].collect { name, soname ->
     tasks.register("support-${name}", Exec) {
         dependsOn 'consoleLibc'
         def source = file("fedora/${name}.c")
@@ -101,4 +101,6 @@ dependencies {
     implementation 'androidx.drawerlayout:drawerlayout:1.2.0'
     implementation 'androidx.core:core:1.15.0'
     testImplementation 'junit:junit:4.13.2'
+    androidTestCompileOnly files("${android.sdkDirectory}/platforms/android-35/optional/android.test.base.jar",
+            "${android.sdkDirectory}/platforms/android-35/optional/android.test.runner.jar")
 }

@@ -38,6 +38,9 @@ def session(mode, cwd, env):
             "Iprintf '#!/bin/bash\\necho script-ok\\n' > sample; run ./sample",
             "Idnf remove bash || echo protected-base",
             "Iecho invalid > broken.rpm; dnf install -y ./broken.rpm || echo rejected-rpm",
+            "Iecho inside > /home/linoid/redirect; [[ -f redirect ]] && echo redirect-ok",
+            "Irun gawk '/^ID=/ {print \"app-\" $0}' /etc/os-release",
+            "I[[ -d /home/linoid && -f /usr/bin/dnf5 && ! -e /home/../../etc/passwd ]] && echo paths-ok",
         ]
     commands.append("Iexit 0")
     with subprocess.Popen([supervisor, mode], cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -62,12 +65,16 @@ def session(mode, cwd, env):
         assert "repo id" in output and "\nABC\n" in output and "child-5." in output and "\nscript-ok\n" in output
         assert "\nprotected-base\n" in output and "\nrejected-rpm\n" in output
         assert "RPM verification failed:" in output and not list(root.glob("tmp/linoid-dnf.*"))
+        assert "\nredirect-ok\n" in output and "\napp-ID=fedora\n" in output and "\npaths-ok\n" in output
 
 
 subprocess.run(["python3", repo / "core/fedora/package.py", arch, base], check=True)
 with tempfile.TemporaryDirectory(dir=base) as work:
     work = Path(work)
     supervisor = work / "supervisor"
+    paths = work / "libpaths.so"
+    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-O2", "-std=c17", "-shared", "-fPIC",
+                    repo / "core/fedora/paths.c", "-ldl", "-o", paths], check=True)
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-O2", "-std=c17",
                     src / "main/c/supervisor.c", "-o", supervisor], check=True)
     subprocess.run(["javac", "-d", work, src / "main/java/dev/linoid/core/RootImage.java",
@@ -81,7 +88,7 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     home.mkdir()
     session("console", home, dict(common, PAYLOAD=payload, LIBS=work, HOME=home, LINOID_ROOT=root,
                                   PATH="/nonexistent", LOADER=payload / "libloader.so",
-                                  CONSOLE_RC=assets / "console.rc"))
+                                  CONSOLE_RC=assets / "console.rc", LINOID_PATHS=paths))
     subprocess.run([supervisor, "probe"], check=True)
     (root / "host-marker").symlink_to(supervisor)
     session("isolated", root, dict(common, HOME="/root", PATH="/usr/bin"))

@@ -102,6 +102,12 @@ static void launch(int input, const char *program) {
         const char *loader = getenv("LOADER");
         if (!loader || !getenv("PAYLOAD") || !getenv("LIBS") || !getenv("CONSOLE_RC")) _exit(126);
         snprintf(bash, sizeof(bash), "%s/libbash.so", getenv("PAYLOAD"));
+        const char *paths = getenv("LINOID_PATHS");
+        if (paths) {
+            execl(loader, loader, "--library-path", getenv("LIBS"), "--preload", paths,
+                  "--argv0", "bash", bash, "--noprofile", "--rcfile", getenv("CONSOLE_RC"), "-i", (char *)NULL);
+            fail("exec console");
+        }
         execl(loader, loader, "--library-path", getenv("LIBS"), "--argv0", "bash",
               bash, "--noprofile", "--rcfile", getenv("CONSOLE_RC"), "-i", (char *)NULL);
     }

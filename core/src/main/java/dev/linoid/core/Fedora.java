@@ -73,6 +73,7 @@ final class Fedora {
             boolean compat = Files.isRegularFile(payload.resolve("libcompat-loader.so"));
             env.put("LOADER", payload.resolve(compat ? "libcompat-loader.so" : "libloader.so").toString());
             env.put("LINOID_ROOT", root.toString());
+            if (compat) env.put("LINOID_PATHS", payload.resolve("libpaths.so").toString());
             env.put("TERMINFO", root.resolve("usr/share/terminfo").toString());
             env.put("LOCPATH", root.resolve("usr/lib/locale").toString());
             if (compat && env.containsKey("LINOID_DNS")) {
