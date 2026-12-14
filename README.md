@@ -340,6 +340,9 @@ Use `vMAJOR.MINOR.PATCH` with no leading zeroes and minor/patch below 1000.
 Both APKs use the tag without `v` and the Android version code
 `major * 1000000 + minor * 1000 + patch`. Add `docs/releases/<tag>.md`
 before tagging for custom release notes; otherwise GitHub generates them.
+If the tag already exists but the release is missing, select **Actions >
+Android release > Run workflow** on `main` and enter the existing tag.
+Both jobs check out that tag, not the tip of `main`.
 
 Configure these repository Actions secrets **once**, before pushing the
 first tag. Use the same private key for both packages and all updates:

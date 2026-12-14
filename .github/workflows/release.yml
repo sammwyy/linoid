@@ -3,13 +3,22 @@ name: Android release
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -18,8 +27,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
+      - name: Validate release tag
+        run: '[[ $RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -36,7 +48,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
       - name: Test, lint and assemble both APKs
         run: |
-          ./gradlew --no-daemon --stacktrace -PlinoidVersion="${GITHUB_REF_NAME#v}" \
+          ./gradlew --no-daemon --stacktrace -PlinoidVersion="${RELEASE_TAG#v}" \
             :core:testReleaseUnitTest :core:lintRelease :compositor:lintRelease \
             :core:assembleRelease :compositor:assembleRelease
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -59,6 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -73,14 +86,14 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "${LINOID_KEYSTORE_BASE64:?Missing signing keystore}" | base64 --decode > "$key"
           unset LINOID_KEYSTORE_BASE64
-          tools/sign-apks "$GITHUB_REF_NAME" "$key"
+          tools/sign-apks "$RELEASE_TAG" "$key"
       - name: Publish APKs and checksums
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="docs/releases/$GITHUB_REF_NAME.md"
+          notes="docs/releases/$RELEASE_TAG.md"
           options=(--generate-notes)
           if [[ -f "$notes" ]]; then options=(--notes-file "$notes"); fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Linoid $GITHUB_REF_NAME" "${options[@]}" \
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Linoid $RELEASE_TAG" "${options[@]}" \
             build/release/*.apk build/release/SHA256SUMS
