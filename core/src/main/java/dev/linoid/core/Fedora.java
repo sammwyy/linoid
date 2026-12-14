@@ -176,31 +176,37 @@ final class Fedora {
             throw new IOException(env.getOrDefault("LINOID_MANAGER_ERROR", "User manager unavailable"));
         }
         boolean logs = action.equals("journal");
-        String client = logs ? "journalctl" : "systemctl";
+        boolean startup = action.equals("enable") || action.equals("disable");
+        String client = logs ? "journalctl" : startup ? "bash" : "systemctl";
         var builder = new ProcessBuilder(env.get("LOADER"), "--library-path", env.get("LINOID_LIBRARIES"),
-                "--preload", env.get("LINOID_PATHS"), "--argv0", client, payload.resolve("lib" + client + ".so").toString(),
-                "--no-pager");
+                "--preload", env.get("LINOID_PATHS"), "--argv0", client, payload.resolve("lib" + client + ".so").toString());
         builder.environment().clear();
         builder.environment().putAll(env);
         builder.environment().put("SYSTEMD_COLORS", "0");
         builder.environment().put("TERM", "dumb");
         builder.directory(root.toFile()).redirectErrorStream(true);
         var args = builder.command();
+        if (startup) Collections.addAll(args, "--noprofile", "--norc", env.get("LIBS") + "/bin/systemctl");
+        else args.add("--no-pager");
         if (!logs) args.add("--user");
-        if (unit != null && !unit.matches("[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,119}\\.service")) {
+        if (unit != null && !ServiceUnit.valid(unit)) {
             throw new IOException("Invalid unit name");
         }
         switch (action) {
             case "journal" -> {
-                args.add("--file=" + env.get("LINOID_JOURNAL") + "/*.journal");
-                args.add("-n40");
+                Path journal = Paths.get(env.get("LINOID_JOURNAL"));
+                if (Files.notExists(journal.resolve("user.journal")) && Files.notExists(journal.resolve("previous.journal"))) return "";
+                Collections.addAll(args, "--file=" + journal + "/*.journal", "-n40", "--reverse", "--output=short-iso");
                 if (unit != null) args.add("--unit=" + unit);
             }
             case "list-units" -> Collections.addAll(args, "list-units", "--plain", "--all", "--no-legend", "--full");
             case "daemon-reload" -> args.add(action);
-            case "start", "stop", "restart" -> {
+            case "start", "stop", "restart", "enable", "disable", "show" -> {
                 if (unit == null) throw new IOException("Missing unit name");
                 args.add(action);
+                if (action.equals("show")) {
+                    args.add("--property=Id,Description,LoadState,ActiveState,SubState,MainPID,ExecMainStatus,StatusText,UnitFileState");
+                }
                 args.add(unit);
             }
             default -> throw new IOException("Unknown service action");

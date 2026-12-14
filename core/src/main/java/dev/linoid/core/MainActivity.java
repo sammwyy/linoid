@@ -30,11 +30,13 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     enum Page {
         OVERVIEW("Overview", Icon.HOME), TERMINAL("Terminal", Icon.TERMINAL),
-        FILES("Filesystem", Icon.FILES), STORAGE("Storage & mounts", Icon.STORAGE), PROCESSES("Processes", Icon.ACTIVITY),
-        SERVICES("Services", Icon.SERVICES), APPS("Applications", Icon.APPS),
-        DISTRO("Distribution", Icon.DISTRO), KERNEL("Kernel & mounts", Icon.CHIP),
-        BRIDGE("Android bridge", Icon.BRIDGE), LOGS("Runtime logs", Icon.LOGS),
-        SETTINGS("Settings", Icon.SETTINGS), ACCESS("Android access", Icon.BRIDGE);
+        FILES("Filesystem", Icon.FILES), STORAGE("Storage", Icon.STORAGE),
+        PROCESSES("Processes", Icon.ACTIVITY), SERVICES("Services", Icon.SERVICES),
+        APPS("Applications", Icon.APPS), DIAGNOSTICS("Diagnostics", Icon.CHIP), SETTINGS("Settings", Icon.SETTINGS),
+        DISTRO("Distribution", Icon.DISTRO), KERNEL("Kernel", Icon.CHIP), MOUNTS("Mount table", Icon.STORAGE),
+        BRIDGE("Android values", Icon.BRIDGE), LOGS("Runtime logs", Icon.LOGS), ACCESS("Android access", Icon.BRIDGE),
+        SERVICE("Service details", Icon.SERVICES), JOURNAL("Service journal", Icon.LOGS),
+        FOLDER("Filesystem", Icon.FILES), PROCESS("Process details", Icon.ACTIVITY);
 
         final String title;
         final Icon icon;
@@ -62,6 +64,14 @@ public final class MainActivity extends Activity {
     SharedPreferences prefs;
     Runnable refresh;
     String location = "";
+    String shortcut = "";
+    String selectedService;
+    int serviceFilter;
+    int serviceScroll;
+    boolean byMemory;
+    int selectedPid;
+    String selectedTask;
+    long processSession;
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -84,7 +94,7 @@ public final class MainActivity extends Activity {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (core == null) return;
-            if (core.running() && (stack.peek() == Page.PROCESSES || stack.peek() == Page.OVERVIEW)
+            if (core.running() && (stack.peek() == Page.PROCESSES || stack.peek() == Page.PROCESS || stack.peek() == Page.OVERVIEW)
                     && ticks++ % prefs.getInt("interval", 2) == 0) core.send("P");
             if (refresh != null) refresh.run();
             main.postDelayed(this, 1000);
@@ -98,6 +108,14 @@ public final class MainActivity extends Activity {
         if (state != null) {
             for (String page : state.getStringArray("stack")) stack.addLast(Page.valueOf(page));
             location = state.getString("path", "");
+            shortcut = state.getString("shortcut", "");
+            selectedService = state.getString("service");
+            serviceFilter = state.getInt("serviceFilter");
+            serviceScroll = state.getInt("serviceScroll");
+            selectedPid = state.getInt("pid");
+            selectedTask = state.getString("task");
+            processSession = state.getLong("processSession");
+            byMemory = state.getBoolean("byMemory");
             transfers.source = state.getString("export");
             setup = state.getBoolean("setup");
             accessStep = state.getBoolean("accessStep");
@@ -146,6 +164,14 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putStringArray("stack", stack.stream().map(Enum::name).toArray(String[]::new));
         state.putString("path", location);
+        state.putString("shortcut", shortcut);
+        state.putString("service", selectedService);
+        state.putInt("serviceFilter", serviceFilter);
+        state.putInt("serviceScroll", serviceScroll);
+        state.putInt("pid", selectedPid);
+        state.putString("task", selectedTask);
+        state.putLong("processSession", processSession);
+        state.putBoolean("byMemory", byMemory);
         state.putString("export", transfers.source);
         state.putString("draft", draft);
         state.putBoolean("setup", setup);
@@ -257,6 +283,11 @@ public final class MainActivity extends Activity {
         render();
     }
 
+    void openFolder(String path) {
+        shortcut = location = path;
+        navigate(Page.FOLDER);
+    }
+
     private void dispose() {
         refresh = null;
         if (terminal != null) terminal.release();
@@ -272,20 +303,31 @@ public final class MainActivity extends Activity {
         ui.pad(brand, 10, 8);
         ui.icon(brand, Icon.TERMINAL, MINT, 38).setBackground(ui.fill(INK, 12));
         ui.space(brand, 12);
-        ui.text(brand, "Linoid Core", 21, INK, true);
+        LinearLayout identity = ui.column();
+        brand.addView(identity);
+        ui.text(identity, "Linoid Core", 19, INK, true);
+        ui.single(ui.text(identity, core.username() + "@fedora", 13, SUB, false));
         menu.addView(brand);
-        for (Page page : Page.values()) {
-            if (page == Page.ACCESS) continue;
+        Page section = switch (active) {
+            case PROCESS -> Page.PROCESSES;
+            case SERVICE, JOURNAL -> Page.SERVICES;
+            case FOLDER -> Page.FILES;
+            case ACCESS -> Page.SETTINGS;
+            case DISTRO, KERNEL, MOUNTS, BRIDGE, LOGS -> Page.DIAGNOSTICS;
+            default -> active;
+        };
+        for (Page page : new Page[]{Page.OVERVIEW, Page.TERMINAL, Page.FILES, Page.STORAGE,
+                Page.PROCESSES, Page.SERVICES, Page.APPS, Page.DIAGNOSTICS, Page.SETTINGS}) {
             if (page == Page.OVERVIEW) ui.title(menu, "WORKSPACE");
-            if (page == Page.DISTRO) ui.title(menu, "SYSTEM");
+            if (page == Page.PROCESSES) ui.title(menu, "SYSTEM");
             LinearLayout row = ui.row();
             ui.pad(row, 12, 0);
             row.setMinimumHeight(ui.dp(48));
-            if (page == active) row.setBackground(ui.fill(PALE, 13));
-            int color = page == active ? TEAL : INK;
+            if (page == section) row.setBackground(ui.fill(PALE, 13));
+            int color = page == section ? TEAL : INK;
             ui.icon(row, page.icon, color, 22);
             ui.space(row, 15);
-            ui.text(row, page.title, 15, color, page == active);
+            ui.text(row, page.title, 15, color, page == section);
             ui.click(row, () -> navigate(page));
             menu.addView(row, -1, -2);
         }
@@ -310,18 +352,20 @@ public final class MainActivity extends Activity {
         navigation(page);
         LinearLayout header = ui.row();
         ui.pad(header, 6, shell ? 0 : 4);
-        ui.tool(header, Icon.MENU, "Menu", ink, () -> {
+        Runnable openMenu = () -> {
             hideKeyboard();
             drawer.openDrawer(drawerView);
-        });
+        };
+        if (page == Page.OVERVIEW) ui.tool(header, Icon.MENU, "Menu", ink, openMenu);
+        else ui.tool(header, Icon.BACK, "Back", ink, this::back);
         ui.space(header, 4);
-        ui.expand(ui.text(header, page.title, shell ? 17 : 21, ink, true));
+        ui.expand(ui.single(ui.text(header, page.title, shell ? 17 : 21, ink, true)));
         if (shell) {
             ui.tool(header, Icon.FONT, "Terminal display", ink, () -> terminal.displayOptions(header));
             ui.tool(header, Icon.KEYBOARD, "Toggle keyboard", ink, () -> terminal.toggleKeyboard());
         }
         if (page == Page.OVERVIEW) ui.tool(header, Icon.SETTINGS, "Settings", () -> navigate(Page.SETTINGS));
-        else ui.tool(header, Icon.BACK, "Back", ink, this::back);
+        else ui.tool(header, Icon.MENU, "Menu", ink, openMenu);
         frame.addView(header, -1, -2);
         LinearLayout panel = ui.column();
         frame.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -330,7 +374,8 @@ public final class MainActivity extends Activity {
                 terminal = new TerminalPane(this, panel);
                 refresh = terminal::refresh;
             }
-            case FILES -> {
+            case FILES, FOLDER -> {
+                if (page == Page.FILES && !shortcut.isEmpty()) location = shortcut = "";
                 browser = new FilesPane(this, panel);
                 refresh = browser::refresh;
             }

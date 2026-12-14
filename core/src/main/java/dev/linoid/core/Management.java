@@ -20,7 +20,6 @@ final class Management {
     private final CoreService core;
     private final Ui ui;
     private final LinearLayout body;
-    private boolean byMemory;
 
     Management(MainActivity app, LinearLayout body, Page page) {
         this.app = app;
@@ -30,7 +29,19 @@ final class Management {
         switch (page) {
             case SETTINGS -> settings();
             case PROCESSES -> processes();
-            case SERVICES, APPS -> workloads(page == Page.SERVICES);
+            case PROCESS -> process();
+            case SERVICES, SERVICE, JOURNAL, APPS -> workloads(page);
+            case DIAGNOSTICS -> {
+                ui.title(body, "SESSION");
+                LinearLayout session = ui.group(body);
+                ui.entry(session, Icon.LOGS, "Runtime logs", "Startup and process events", () -> app.navigate(Page.LOGS));
+                ui.entry(session, Icon.DISTRO, "Distribution", "Fedora release details", () -> app.navigate(Page.DISTRO));
+                ui.title(body, "ANDROID");
+                LinearLayout host = ui.group(body);
+                ui.entry(host, Icon.CHIP, "Kernel", "Isolation and system capabilities", () -> app.navigate(Page.KERNEL));
+                ui.entry(host, Icon.BRIDGE, "Android values", "Environment passed to Linux", () -> app.navigate(Page.BRIDGE));
+                ui.entry(host, Icon.STORAGE, "Mount table", "Raw Android filesystem paths", () -> app.navigate(Page.MOUNTS));
+            }
             case DISTRO -> {
                 ui.item(body, Icon.FILES, "Fedora 44 Minimal", "Open filesystem", () -> app.navigate(Page.FILES));
                 TextView release = ui.code(ui.card(body), "");
@@ -40,17 +51,18 @@ final class Management {
             case KERNEL -> {
                 ui.item(body, Icon.REFRESH, "Check capabilities", "Android app context", core::inspect);
                 TextView details = ui.code(ui.card(body), "");
-                ui.title(body, "ANDROID MOUNTS");
-                TextView mounts = ui.code(ui.card(body), "");
                 app.refresh = () -> {
                     if (core.report != null) update(details, core.report.details() + "\n" + core.report.probe().reason());
-                    update(mounts, core.mounts);
                 };
             }
+            case MOUNTS -> {
+                TextView mounts = ui.code(ui.card(body), "");
+                app.refresh = () -> update(mounts, core.mounts);
+            }
             case BRIDGE -> {
-                ui.item(body, Icon.BRIDGE, "Android access", "Manage Linux integrations", () -> app.navigate(Page.ACCESS));
-                ui.text(ui.card(body), "Read-only values exported when Bash starts. No camera, audio or location grants.", 15, SUB, false);
-                core.bridge.snapshot().forEach((key, value) -> ui.code(ui.card(body), key + "\n" + value));
+                ui.title(body, "ENVIRONMENT AT NEXT START");
+                LinearLayout values = ui.card(body);
+                core.bridge.snapshot().forEach((key, value) -> ui.code(values, key + "=" + value));
             }
             case LOGS -> {
                 TextView status = ui.text(ui.card(body), "", 16, INK, true);
@@ -71,19 +83,19 @@ final class Management {
         TextView count = ui.text(tools, "", 15, SUB, true);
         ui.expand(count);
         TextView sort = ui.button(tools, "Sort: PID", WHITE, INK, () -> {
-            byMemory = !byMemory;
+            app.byMemory = !app.byMemory;
             app.refresh.run();
         });
         ui.tool(tools, Icon.REFRESH, "Refresh", () -> core.send("P"));
         ui.space(body, 10);
-        LinearLayout rows = ui.column();
-        body.addView(rows);
+        LinearLayout rows = ui.group(body);
         core.send("P");
         app.refresh = new Runnable() {
             Map<Integer, Session.Task> previous;
             boolean lastSort;
             @Override public void run() {
                 Session session = core.session;
+                boolean byMemory = app.byMemory;
                 Map<Integer, Session.Task> listing = core.running() ? session.processes() : Collections.emptyMap();
                 if (listing.equals(previous) && lastSort == byMemory) return;
                 previous = listing;
@@ -98,17 +110,55 @@ final class Management {
                 listing.entrySet().stream().sorted(order).forEach(entry -> {
                     int pid = entry.getKey();
                     Session.Task task = entry.getValue();
-                    LinearLayout card = ui.card(rows);
-                    LinearLayout row = ui.row();
-                    card.addView(row);
-                    ui.expand(ui.text(row, task.name(), 17, INK, true));
-                    if (pid == session.shell) ui.text(row, "Shell", 14, TEAL, true);
-                    else ui.button(row, "End", 0xffffeae5, RED, () -> confirmEnd(session, pid, task.name()));
-                    ui.space(card, 5);
+                    LinearLayout row = ui.line(rows);
+                    LinearLayout labels = ui.column();
+                    row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+                    ui.single(ui.text(labels, task.name(), 15, INK, true));
+                    ui.space(labels, 3);
                     String rss = task.rssKiB() > 0 ? Formatter.formatShortFileSize(app, task.rssKiB() * 1024) + " RSS" : "RSS unavailable";
-                    ui.text(card, "PID " + pid + "   /   " + rss, 14, SUB, false);
+                    ui.text(labels, "PID " + pid + "   /   " + rss, 13, SUB, false);
+                    if (pid == session.shell) ui.badge(row, "Shell", TEAL);
+                    ui.space(row, 8);
+                    ui.icon(row, Icon.NEXT, SUB, 16);
+                    ui.click(row, () -> {
+                        app.selectedPid = pid;
+                        app.selectedTask = task.name();
+                        app.processSession = core.startedAt;
+                        app.navigate(Page.PROCESS);
+                    });
                 });
             }
+        };
+    }
+
+    private void process() {
+        int pid = app.selectedPid;
+        String name = app.selectedTask;
+        Session session = core.session;
+        LinearLayout card = ui.card(body);
+        ui.text(card, name, 21, INK, true);
+        ui.space(card, 6);
+        ui.code(card, "PID " + pid);
+        ui.space(card, 16);
+        TextView usage = ui.text(card, "", 14, SUB, false);
+        LinearLayout actions = ui.group(body);
+        if (session != null && pid == session.shell) {
+            ui.entry(actions, Icon.TERMINAL, "Open terminal", "Main session shell", () -> app.navigate(Page.TERMINAL));
+        } else {
+            ui.button(actions, "End process", ROSE, RED, () -> confirmEnd(session, pid, name))
+                    .setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        }
+        app.refresh = () -> {
+            Session.Task task = core.running() && core.session == session && app.processSession == core.startedAt
+                    ? session.processes().get(pid) : null;
+            if (task == null || !task.name().equals(name)) {
+                update(usage, "Process no longer visible");
+                actions.removeAllViews();
+                app.refresh = null;
+                return;
+            }
+            update(usage, task.rssKiB() > 0
+                    ? "Resident memory: " + Formatter.formatShortFileSize(app, task.rssKiB() * 1024) : "Memory unavailable");
         };
     }
 
@@ -120,40 +170,69 @@ final class Management {
                 }).show();
     }
 
-    private void workloads(boolean services) {
-        if (services && core.running() && core.backend == RuntimePolicy.Backend.CONSOLE) {
-            new ServicePane(app, body);
+    private void workloads(Page page) {
+        boolean services = page != Page.APPS;
+        if (!core.running()) {
+            ui.text(ui.card(body), "Start Fedora to manage " + (services ? "services." : "applications."), 15, INK, false);
+            ui.entry(ui.group(body), Icon.HOME, "Go to overview", "", () -> app.navigate(Page.OVERVIEW));
+            app.refresh = () -> { if (core.running()) app.render(); };
             return;
         }
-        if (!services && core.running() && core.backend == RuntimePolicy.Backend.CONSOLE) {
-            ui.item(body, Icon.TERMINAL, "Open terminal", "Install compatible tools with dnf install NAME",
+        if (services && core.backend == RuntimePolicy.Backend.CONSOLE) {
+            new ServicePane(app, body, page);
+            return;
+        }
+        if (core.backend == RuntimePolicy.Backend.CONSOLE) {
+            ui.item(body, Icon.TERMINAL, "Open terminal", "Install tools with dnf install NAME",
                     () -> app.navigate(Page.TERMINAL));
-            ui.text(ui.card(body), "Run trusted commands only. These programs share Core's Android identity. Graphical apps need a display server.", 14, SUB, false);
             ui.title(body, "INSTALLED COMMANDS");
             app.files.execute(() -> {
                 try {
                     List<GuestFiles.Entry> commands = GuestFiles.list(core.fedora.root, "opt/linoid/bin");
                     app.runOnUiThread(() -> {
                         if (!body.isAttachedToWindow()) return;
+                        LinearLayout list = ui.card(body);
                         for (var entry : commands) {
                             if (entry.directory() || !entry.name().matches("[a-zA-Z0-9_][a-zA-Z0-9_.+-]*")) continue;
-                            ui.code(ui.card(body), "run " + entry.name());
+                            ui.pad(ui.code(list, entry.name()), 0, 7);
                         }
+                        if (list.getChildCount() == 0) ui.text(list, "No added commands yet", 14, SUB, false);
                     });
                 } catch (Exception error) {
                     app.runOnUiThread(() -> {
-                        if (body.isAttachedToWindow()) ui.text(body, "No accessible /opt/linoid/bin directory", 14, SUB, false);
+                        if (body.isAttachedToWindow()) ui.text(body, "No added commands available", 14, SUB, false);
                     });
                 }
             });
             return;
         }
-        if (!core.running() || core.backend != RuntimePolicy.Backend.ISOLATED) {
-            ui.text(ui.card(body), "Start Fedora to manage " + (services ? "services." : "applications."), 15, INK, false);
-            ui.item(body, Icon.ACTIVITY, "Processes", "Inspect current jobs", () -> app.navigate(Page.PROCESSES));
+        Session session = core.session;
+        if (page == Page.JOURNAL) {
+            ui.text(ui.card(body), "The user journal is only available in the native console.", 14, SUB, false);
             return;
         }
-        Session session = core.session;
+        if (page == Page.SERVICE) {
+            Workload service = Workload.service(app.selectedService);
+            if (service == null) return;
+            ui.text(body, service.name(), 21, INK, true);
+            ui.code(body, service.executable());
+            ui.space(body, 16);
+            TextView status = ui.text(body, "", 15, SUB, true);
+            LinearLayout actions = ui.row();
+            body.addView(actions);
+            app.refresh = () -> {
+                if (!core.running() || core.session != session) { app.render(); return; }
+                Integer pid = session.jobs().entrySet().stream().filter(e -> service.executable().equals(e.getValue()))
+                        .map(Map.Entry::getKey).findFirst().orElse(null);
+                String state = pid == null ? "Stopped" : "Running  /  PID " + pid;
+                if (state.contentEquals(status.getText())) return;
+                update(status, state);
+                actions.removeAllViews();
+                if (pid == null) ui.button(actions, "Start", TEAL, WHITE, () -> core.launchWorkload(service));
+                else ui.button(actions, "Stop", ROSE, RED, () -> confirmEnd(session, pid, service.name()));
+            };
+            return;
+        }
         ui.text(ui.card(body), services ? "Foreground executables in /" + Workload.SERVICES
                 : "Simple desktop entries in /" + Workload.APPLICATIONS, 15, SUB, false);
         app.files.execute(() -> {
@@ -162,10 +241,14 @@ final class Management {
                 app.runOnUiThread(() -> {
                     if (!body.isAttachedToWindow()) return;
                     if (catalog.isEmpty()) ui.text(body, "No supported entries", 15, SUB, false);
-                    for (Workload item : catalog) {
-                        ui.item(body, services ? Icon.SERVICES : Icon.APPS, item.name(), item.executable(),
-                                () -> core.launchWorkload(item));
-                    }
+                    LinearLayout rows = ui.group(body);
+                    for (Workload item : catalog) ui.entry(rows, services ? Icon.SERVICES : Icon.APPS,
+                            item.name(), services ? "" : item.executable(), () -> {
+                                if (services) {
+                                    app.selectedService = item.name();
+                                    app.navigate(Page.SERVICE);
+                                } else core.launchWorkload(item);
+                            });
                 });
             } catch (Exception e) {
                 app.runOnUiThread(() -> ui.text(body, e.getMessage(), 14, RED, false));
@@ -176,6 +259,8 @@ final class Management {
         app.refresh = new Runnable() {
             Map<Integer, String> previous = Collections.emptyMap();
             @Override public void run() {
+                if (!core.running() || session != core.session) { app.render(); return; }
+                if (services) return;
                 Map<Integer, String> jobs = core.running() ? session.jobs() : Collections.emptyMap();
                 if (jobs.equals(previous)) return;
                 previous = jobs;
@@ -236,6 +321,6 @@ final class Management {
         choice("lines", "Scrollback", 2000, " lines", 500, 1000, 2000, 5000);
         ui.title(body, "MONITORING");
         choice("interval", "Process refresh interval", 2, " s", 1, 2, 5, 10);
-        ui.item(body, Icon.CHIP, "Kernel capabilities", "Check namespace availability", () -> app.navigate(Page.KERNEL));
+        ui.item(body, Icon.CHIP, "Diagnostics", "Runtime logs and system details", () -> app.navigate(Page.DIAGNOSTICS));
     }
 }

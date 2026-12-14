@@ -23,7 +23,7 @@ Existing home directories remain available.
 Automatic mode checks the kernel
 from inside the application. It prefers an isolated Fedora environment and
 can start a native console instead. Overview shows the mode, session uptime,
-process count and device usage. See **Kernel & mounts** for probe results.
+process count and device usage. See **Diagnostics > Kernel** for probe results.
 Both modes run ARM64 code directly, not through PRoot.
 
 | | Isolated | Native console |
@@ -46,12 +46,12 @@ No active shell, command or service migrates between modes.
   chroot: programs using direct syscalls, internal libc calls or unhandled
   operations may still need `$LINOID_ROOT`. Tap **Aa** to change font size or hide the extra keys
   without losing the session. The keyboard icon toggles the Android IME.
-- **Processes** lists visible jobs with PID and memory usage, and offers
-  termination. **Filesystem** opens at `/`. Tap the magnifier to filter the
+- **Processes** lists visible jobs with PID and memory usage. Tap a row to
+  inspect a job or request termination. **Filesystem** opens at `/`. Tap the magnifier to filter the
   directory, `+` to create a file or folder, and a file to preview it.
   The browser does not follow arbitrary symbolic links.
-- **Kernel**, **Bridge** and **Logs** show host capabilities, Android values
-  exposed at launch and recent session diagnostics. **Applications**
+- **Diagnostics** groups the runtime logs, Fedora release, kernel capabilities,
+  Android environment and raw mount table. **Applications**
   lists added commands in console mode. **Services** manages user units
   in the native console. Desktop entry launch requires an isolated session.
 - Leave the activity to keep a running session in a foreground service.
@@ -59,7 +59,7 @@ No active shell, command or service migrates between modes.
   **Start on open** in Settings. Android may stop the app; closing
   the UI is not a guarantee of persistence. There is no automatic boot start.
 
-<img src="docs/core-overview.png" width="260" alt="Core overview on an ARM64 phone without user and PID namespaces"> <img src="docs/core-files.png" width="260" alt="Fedora filesystem with inline path and search controls">
+<img src="docs/core-overview.png" width="235" alt="Core overview in native console mode"> <img src="docs/core-storage.png" width="235" alt="Storage locations and file import"> <img src="docs/core-files.png" width="235" alt="Fedora filesystem with inline path and search controls">
 
 ## Android access
 
@@ -68,11 +68,12 @@ Internet is a normal Android permission used for repositories and network
 tools. Notifications are optional, including for starting a session.
 Android 10-12 use the system notification settings; Android 13+ can
 prompt for runtime notification permission.
-Revisit **Settings > Android access** or **Android bridge > Android access**
+Revisit **Settings > Android access**
 to manage notifications and storage. Denying optional requests does not
 disable the terminal or offline setup.
 
-- **Storage & mounts** lists Android volumes. `/mnt/android/internal`
+- **Storage** opens your Fedora home, shared files and accessible phone folders.
+  Use Back at the selected folder to return to Storage. `/mnt/android/internal`
   points to Core's own app-specific folder in primary storage. Removable
   volumes can provide a folder under `/mnt/android/<UUID>`. Android removes
   app-specific data when you uninstall.
@@ -115,9 +116,16 @@ Android root. No Android password, PAM database or host sudoers file is used.
 
 ## User services and journal
 
-The ARM64 native console includes Fedora 44's `systemctl` and `journalctl`
-clients and a Linoid user manager tied to the Core session. Use the
-**Services** page or try a foreground unit:
+The native console includes Fedora 44's `systemctl` and `journalctl`
+clients and a Linoid user manager tied to the Core session. **Services**
+filters user units by running state or issues. Tap a service for its
+process ID or failure status, start/stop/restart controls, startup policy
+and journal. **Start with Fedora** affects future console sessions only.
+The folder, journal and reload icons above the list apply to all user units.
+
+<img src="docs/core-services.png" width="235" alt="Example user services on the Android emulator"> <img src="docs/core-service.png" width="235" alt="Controls for one running test service">
+
+Try a foreground unit:
 
 ```sh
 cat > ~/.config/systemd/user/example.service <<'EOF'

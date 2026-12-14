@@ -110,7 +110,7 @@ final class FilesPane {
             searching(false);
             return true;
         }
-        if (app.location.isEmpty()) return false;
+        if (app.location.isEmpty() || app.location.equals(app.shortcut)) return false;
         go(app.location.substring(0, Math.max(0, app.location.lastIndexOf('/'))));
         return true;
     }

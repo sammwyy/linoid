@@ -150,6 +150,23 @@ static void stop_manager(void) {
     kill(manager, SIGKILL);
 }
 
+// /proc still shows the ELF loader. Only decode its known option prefix,
+// never search through the program's own arguments for a display name.
+static const char *program_name(const char *args, size_t size) {
+    const char *loader = getenv("LOADER");
+    if (!loader || strcmp(args, loader)) return args;
+    const char *end = args + size;
+    const char *option = args + strlen(args) + 1;
+    while (option < end) {
+        const char *value = option + strlen(option) + 1;
+        if (value >= end || !memchr(value, 0, end - value)) break;
+        if (!strcmp(option, "--argv0")) return value;
+        if (strcmp(option, "--library-path") && strcmp(option, "--preload")) break;
+        option = value + strlen(value) + 1;
+    }
+    return args;
+}
+
 static void processes(int sig) {
     DIR *proc = opendir("/proc");
     if (!proc) {
@@ -180,8 +197,9 @@ static void processes(int sig) {
                 char args[2048];
                 size_t n = fread(args, 1, sizeof(args) - 1, file);
                 args[n] = 0;
-                const char *argv0 = strrchr(args, '/');
-                argv0 = argv0 ? argv0 + 1 : args;
+                const char *program = program_name(args, n);
+                const char *argv0 = strrchr(program, '/');
+                argv0 = argv0 ? argv0 + 1 : program;
                 if (*argv0) snprintf(name, sizeof(name), "%.63s", argv0);
                 fclose(file);
             }

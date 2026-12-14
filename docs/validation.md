@@ -88,6 +88,27 @@ setup on the phone and inspect the mode. In Terminal check `uname -m`,
 settings, does not request all-files access and allows offline startup.
 Stop the session before running the UI smoke test or instrumentation.
 
+### Services and file navigation
+
+Use a disposable profile with a running native console. Create the example
+unit in the README and reload from **Services**. Selecting its row should
+not start it. In the detail screen:
+
+1. Enable startup, check that the unit stays stopped, then start it.
+2. Restart and check that the process ID changes. Disable startup and
+   check that this does not stop the running process.
+3. Open the journal and check the start message. Go back, stop the unit and
+   confirm the new state both in the list and with `systemctl is-active`.
+4. With a separate test unit running `/usr/bin/false`, confirm **Issues**
+   limits the list to problem units and the detail page reports exit code 1.
+5. Open the unit folder, navigate back to the service and return to the
+   filtered list. Check **Storage > Fedora home** and **Shared with Android
+   apps** return to Storage on Back without traversing parent directories.
+
+The process check in `tools/check-device` opens a `sleep` child by name
+and verifies that only its detail screen offers termination. The smoke
+test never presses End process.
+
 ## Physical target (earlier ARM64 build)
 
 The available 25078RA3EL reports Android **16**, API 36, `arm64-v8a`,

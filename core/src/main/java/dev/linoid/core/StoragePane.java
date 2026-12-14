@@ -28,11 +28,6 @@ final class StoragePane {
         app.refresh = this::refresh;
     }
 
-    private void open(String path) {
-        app.location = path;
-        app.navigate(MainActivity.Page.FILES);
-    }
-
     private void refresh() {
         AndroidStorage storage = core.storage;
         if (scan == storage.revision && transfer == app.transfers.revision && console == storage.direct) return;
@@ -40,62 +35,40 @@ final class StoragePane {
         transfer = app.transfers.revision;
         console = storage.direct;
         body.removeAllViews();
-        ui.title(body, "SHARED WITH ANDROID APPS");
-        ui.item(body, Icon.FILES, "Linoid", "/" + AndroidStorage.SHARED, () -> open(AndroidStorage.SHARED));
-        ui.text(body, "Choose Linoid in Android's file picker to open or save these files directly. Changes are visible to both systems.", 14, SUB, false);
         LinearLayout head = ui.row();
         body.addView(head);
-        ui.expand(ui.title(head, "ANDROID VOLUMES"));
+        ui.expand(ui.title(head, "BROWSE FOLDERS"));
         ui.tool(head, Icon.REFRESH, "Refresh storage", core::scanStorage);
-        if (storage.error != null) ui.text(ui.card(body), storage.error, 14, RED, false);
+        LinearLayout places = ui.group(body);
+        String home = "home/" + core.username();
+        ui.entry(places, Icon.USER, "Fedora home", "/" + home, () -> app.openFolder(home));
+        ui.entry(places, Icon.FILES, "Shared with Android apps", "/" + AndroidStorage.SHARED,
+                () -> app.openFolder(AndroidStorage.SHARED));
+        boolean primary = false;
         for (var volume : storage.volumes) {
-            LinearLayout card = ui.card(body);
-            LinearLayout line = ui.row();
-            card.addView(line);
-            ui.icon(line, Icon.STORAGE, TEAL, 26);
-            ui.space(line, 10);
-            ui.expand(ui.text(line, volume.label(), 16, INK, true));
-            if (console && volume.folder() != null) ui.icon(line, Icon.NEXT, TEAL, 22);
-            ui.space(card, 10);
-            if (volume.total() > 0) {
-                ui.text(card, Formatter.formatShortFileSize(app, volume.free()) + " free of "
-                        + Formatter.formatShortFileSize(app, volume.total()), 13, SUB, false);
-                ui.space(card, 6);
-            }
-            if (console && volume.folder() != null) {
-                String path = AndroidStorage.BASE + "/" + volume.name();
-                ui.code(card, "/" + path);
-                ui.space(card, 6);
-                ui.text(card, "Live app folder  /  " + (volume.writable() ? "Read and write" : "Read only"), 14, TEAL, true);
-                ui.click(card, () -> open(path));
-            } else {
-                ui.text(card, console ? "No app directory available" : "Live folders require a running native console", 14, SUB, false);
-            }
             if (console && volume.shared() != null) {
+                boolean phone = "internal".equals(volume.name());
+                primary |= phone;
                 String path = AndroidStorage.BASE + "/" + volume.storageName();
-                ui.item(body, Icon.FILES, "Shared volume", "/" + path, () -> open(path));
+                String free = volume.total() > 0 ? "  /  " + Formatter.formatShortFileSize(app, volume.free()) + " free" : "";
+                ui.entry(places, Icon.STORAGE, phone ? "Phone storage" : volume.label(),
+                        "/" + path + (volume.writable() ? free : "  /  Read only"), () -> app.openFolder(path));
             }
         }
-        ui.item(body, Icon.BRIDGE, "Android access", Build.VERSION.SDK_INT >= 30
-                        ? "Manage all files access and notifications" : "Manage notifications",
-                () -> app.navigate(MainActivity.Page.ACCESS));
-        ui.text(body, "Android removes Linoid's app folders on uninstall. " + (Build.VERSION.SDK_INT >= 30
-                ? "Shared volumes require all files access." : "Use the picker for files outside these folders."), 14, SUB, false);
-        ui.title(body, "FILE TRANSFER");
-        LinearLayout card = ui.card(body);
-        ui.text(card, "Import a copy from Android", 17, INK, true);
-        ui.space(card, 6);
-        ui.text(card, "Use the system picker for Downloads, SD cards or USB drives. To export, open a file in Filesystem.", 14, SUB, false);
-        ui.space(card, 14);
-        LinearLayout actions = ui.row();
-        card.addView(actions);
-        ui.expand(ui.button(actions, "Import file", TEAL, WHITE, () -> app.transfers.pick(null)));
-        ui.space(actions, 8);
-        ui.expand(ui.button(actions, "Save folder", PALE, TEAL, app.transfers::bookmark));
-        if (!app.transfers.status.isEmpty()) {
-            ui.space(card, 10);
-            ui.text(card, app.transfers.status, 14, INK, false);
+        if (!console) {
+            ui.entry(places, Icon.STORAGE, "Phone storage", "Available in a running native console", null);
+        } else if (Build.VERSION.SDK_INT >= 30 && !primary) {
+            ui.entry(places, Icon.STORAGE, "Phone storage", "Review access to Downloads, photos and more",
+                    () -> app.navigate(MainActivity.Page.ACCESS));
         }
+        if (storage.error != null) ui.text(body, storage.error, 14, RED, false);
+        ui.text(body, "In Android's file picker, choose Linoid to edit shared files without making a copy.", 13, SUB, false);
+        ui.space(body, 10);
+        ui.title(body, "IMPORT FROM ANDROID");
+        LinearLayout picker = ui.group(body);
+        ui.entry(picker, Icon.IMPORT, "Import file", "Copy a file into the shared folder", () -> app.transfers.pick(null));
+        ui.entry(picker, Icon.BOOKMARK, "Save folder", "Remember a location for future imports", app.transfers::bookmark);
+        if (!app.transfers.status.isEmpty()) ui.text(body, app.transfers.status, 14, INK, false);
         LinearLayout saved = ui.column();
         body.addView(saved);
         app.files.execute(() -> {
@@ -108,7 +81,7 @@ final class StoragePane {
             }
             app.runOnUiThread(() -> {
                 if (!saved.isAttachedToWindow() || folders.isEmpty()) return;
-                ui.title(saved, "SAVED PICKER LOCATIONS");
+                ui.title(saved, "SAVED LOCATIONS");
                 folders.forEach((uri, label) -> {
                     LinearLayout row = ui.row();
                     ui.card(saved).addView(row);
@@ -118,5 +91,22 @@ final class StoragePane {
                 });
             });
         });
+        LinearLayout privateFolders = null;
+        for (var volume : storage.volumes) {
+            if (!console || volume.folder() == null) continue;
+            if (privateFolders == null) {
+                ui.title(body, "LINOID APP FOLDERS");
+                privateFolders = ui.group(body);
+            }
+            String path = AndroidStorage.BASE + "/" + volume.name();
+            String label = "internal".equals(volume.name()) ? "On this phone" : volume.label();
+            ui.entry(privateFolders, Icon.FILES, label, "/" + path + (volume.writable() ? "" : "  /  Read only"),
+                    () -> app.openFolder(path));
+        }
+        if (privateFolders != null) ui.text(body, "Android removes these folders when you uninstall Linoid.", 13, SUB, false);
+        if (Build.VERSION.SDK_INT >= 30 && primary) {
+            ui.space(body, 14);
+            ui.entry(ui.group(body), Icon.SETTINGS, "Manage storage access", "", () -> app.navigate(MainActivity.Page.ACCESS));
+        }
     }
 }

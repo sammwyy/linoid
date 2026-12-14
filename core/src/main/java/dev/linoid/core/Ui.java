@@ -8,6 +8,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -17,9 +18,10 @@ import android.widget.TextView;
 import androidx.core.graphics.PathParser;
 
 final class Ui {
-    static final int INK = 0xff112435, SUB = 0xff576c79, PAPER = 0xfff1f5f6, WHITE = 0xffffffff;
-    static final int TEAL = 0xff066759, MINT = 0xff95f1cf, PALE = 0xffdcf5ea, RED = 0xffae382d;
-    static final int NIGHT = 0xff0c1118, LINE = 0xffe0e7ea, BLUE = 0xff3161a1;
+    static final int INK = 0xff142b32, SUB = 0xff556a70, PAPER = 0xfff2f5f5, WHITE = 0xffffffff;
+    static final int TEAL = 0xff006b58, MINT = 0xffa0f3cc, PALE = 0xffdaf5e9, RED = 0xffa73329;
+    static final int NIGHT = 0xff0c1118, LINE = 0xffe3ebea, BLUE = 0xff3161a1;
+    static final int ROSE = 0xffffeae5, SKY = 0xffe6effd;
 
     enum Icon {
         MENU("M3 6H21 M3 12H21 M3 18H21"),
@@ -32,6 +34,9 @@ final class Ui {
         LINK("M10 13L14 9 M8 9L5 12A4 4 0 0 0 11 18L14 15 M10 7L13 4A4 4 0 0 1 19 10L16 13"),
         ACTIVITY("M2 12H6L10 3L14 21L18 12H22"),
         SERVICES("M3 4H21V10H3Z M3 14H21V20H3Z M7 7H8 M7 17H8"),
+        IMPORT("M12 3V15 M7 10L12 15L17 10 M3 15V20H21V15"),
+        BOOKMARK("M6 3H18V21L12 16L6 21Z"),
+        USER("M16 7A4 4 0 1 1 8 7A4 4 0 1 1 16 7 M4 21V19A8 5 0 0 1 20 19V21"),
         APPS("M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z"),
         CHIP("M5 5H19V19H5Z M9 9H15V15H9Z M9 2V5 M15 2V5 M9 19V22 M15 19V22 M2 9H5 M2 15H5 M19 9H22 M19 15H22"),
         STORAGE("M3 14L6 4H18L21 14V19H3Z M3 14H21 M16 16.5H17"),
@@ -105,6 +110,59 @@ final class Ui {
         return card;
     }
 
+    LinearLayout group(LinearLayout parent) {
+        LinearLayout group = column();
+        group.setBackground(fill(WHITE, 16));
+        group.setClipToOutline(true);
+        parent.addView(group, -1, -2);
+        space(parent, 8);
+        return group;
+    }
+
+    LinearLayout line(LinearLayout group) {
+        if (group.getChildCount() > 0) {
+            View divider = new View(context);
+            divider.setBackgroundColor(LINE);
+            var params = new LinearLayout.LayoutParams(-1, dp(1));
+            params.setMarginStart(dp(14));
+            group.addView(divider, params);
+        }
+        LinearLayout line = row();
+        line.setMinimumHeight(dp(52));
+        pad(line, 14, 8);
+        group.addView(line, -1, -2);
+        return line;
+    }
+
+    void entry(LinearLayout group, Icon icon, String name, String detail, Runnable action) {
+        LinearLayout row = line(group);
+        icon(row, icon, action == null ? SUB : TEAL, 22);
+        space(row, 13);
+        LinearLayout labels = column();
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        text(labels, name, 15, INK, true);
+        if (!detail.isEmpty()) {
+            space(labels, 2);
+            text(labels, detail, 13, SUB, false);
+        }
+        if (action != null) {
+            icon(row, Icon.NEXT, SUB, 16);
+            click(row, action);
+        }
+    }
+
+    TextView single(TextView label) {
+        label.setSingleLine();
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        return label;
+    }
+
+    void badge(LinearLayout parent, String value, int color) {
+        TextView label = text(parent, value, 12, color, true);
+        pad(label, 9, 4);
+        label.setBackground(fill(color == TEAL ? PALE : color == RED ? ROSE : color == BLUE ? SKY : PAPER, 9));
+    }
+
     void space(LinearLayout parent, int size) {
         parent.addView(new View(context), dp(size), dp(size));
     }
@@ -126,8 +184,8 @@ final class Ui {
     }
 
     TextView title(LinearLayout parent, String value) {
-        TextView title = text(parent, value, 13, SUB, true);
-        title.setLetterSpacing(0.035f);
+        TextView title = text(parent, value, 12, SUB, true);
+        title.setLetterSpacing(0.075f);
         pad(title, 3, 10);
         return title;
     }

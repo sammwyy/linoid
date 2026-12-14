@@ -87,7 +87,10 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   checks that file and dispatches commands with no password, UID change
   or host privilege. Group edits are not an Android authorization mechanism.
 - `MainActivity` owns a drawer, section history and directory navigation.
-  `Dashboard`, `Management`, `FilesPane` and `TerminalPane` render independent
+  Diagnostics groups the release, kernel, mount table, environment and logs.
+  Folder shortcuts return to the referring screen at the shortcut boundary.
+  Process details are scoped to the selected session, PID and task name.
+  `Dashboard`, `Management`, `StoragePane`, `FilesPane` and `TerminalPane` render independent
   views; `Ui` holds shared styles. `CoreService` is a private `specialUse`
   foreground service (special-use permission checked on API 34+).
   AndroidX handles IME and bar insets. API 29-32 use `onBackPressed`;
@@ -152,7 +155,11 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
 - `core/systemd` implements a console user manager, not PID 1. The supervisor
   starts it in a separate session and stops it with Bash. Same-UID clients
   use sd-bus on `$XDG_RUNTIME_DIR/systemd/private`. `ServicePane` invokes
-  the packaged clients off the UI thread; the shell adapter defaults to
+  the packaged clients off the UI thread. `ServiceUnit` parses the list
+  and `show` properties, keeping load errors distinct from process state.
+  `ServicePane` separates filtering, per-unit controls and journal history.
+  Startup changes use the same enable/disable adapter as the terminal.
+  The shell adapter defaults to
   `--user` and manages `default.target.wants` links. Unit files select argv
   and environment for trusted foreground programs, not sandbox policies.
   Start jobs observe early exits or wait for main-PID `READY=1` for notify
