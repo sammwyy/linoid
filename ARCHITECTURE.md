@@ -193,8 +193,11 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   syntax to Chromium 74 for Android 10. An origin-scoped message port carries
   keystrokes, dimensions and output; never evaluate shell output as script.
   The PTY outlives the view, which redraws from bounded output on return.
-  Changes to terminal font size and extra keys refit xterm and resize the
-  existing PTY. System bars follow the terminal's dark palette.
+  `MainActivity` handles orientation and screen size changes in place to
+  retain the WebView and scrollback. Terminal rotation requests end when
+  navigating away. On wide, short layouts the shortcut keys share the
+  header. Rotation, font and key changes refit xterm and resize the existing
+  PTY. System bars follow the terminal's dark palette.
 - `GuestFiles` uses pinned directory descriptors and no-follow opens.
   `Workload` accepts foreground executables under `/etc/linoid/services`
   and simple `.desktop` entries from `/usr/share/applications`, limited to

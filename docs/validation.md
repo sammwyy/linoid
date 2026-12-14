@@ -186,6 +186,16 @@ IME and extra keys open, changing Aa from 10 to 11 px changed `stty size`
 from `24 57` to `20 52` in the same session. The smaller setting was
 restored. `tree -C` rendered color in the terminal.
 
+### Terminal rotation on emulators
+
+At 6 px in 720 x 1600 phone emulators, `stty size` with the keyboard open
+changed from `50 102` to `16 220` on API 29 and `44 95` to `5 218` on
+API 36. The same Bash PID and output survived rotation. With the keyboard
+hidden, the landscape display reported 32 and 28 rows respectively.
+The shortcut keys moved into the header when typing. Rotating back restored
+the portrait grid, and leaving a landscape terminal restored Overview to
+portrait. Exact dimensions depend on the device, WebView and keyboard.
+
 ### Interactive process monitor
 
 On the Xiaomi 25078RA3EL (Android 16, ARM64, SELinux enforcing),

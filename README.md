@@ -44,8 +44,11 @@ No active shell, command or service migrates between modes.
   or `printenv LINOID_ANDROID_API`. The ARM64 console maps common Fedora
   paths for Bash redirects and dynamically linked apps. This is not a
   chroot: programs using direct syscalls, internal libc calls or unhandled
-  operations may still need `$LINOID_ROOT`. Tap **Aa** to change font size or hide the extra keys
-  without losing the session. The keyboard icon toggles the Android IME.
+  operations may still need `$LINOID_ROOT`. Tap **Aa** to adjust the font
+  (6-24 px), see the current columns and rows, or hide the extra keys.
+  The rotation button beside **Aa** switches between portrait and landscape
+  without restarting Bash. Entering landscape hides the keyboard; tap the
+  keyboard icon to type again. Leaving Terminal restores Android's orientation policy.
 - **Processes** lists visible jobs with PID and memory usage. Tap a row to
   inspect a job or request termination. **Filesystem** opens at `/`. Tap the magnifier to filter the
   directory, `+` to create a file or folder, and a file to preview it.

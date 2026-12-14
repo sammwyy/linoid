@@ -7,6 +7,8 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -161,6 +163,13 @@ public final class MainActivity extends Activity {
 
     void hideKeyboard() {
         WindowCompat.getInsetsController(getWindow(), inset).hide(WindowInsetsCompat.Type.ime());
+    }
+
+    private void rotateTerminal() {
+        boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (!wide) hideKeyboard();
+        setRequestedOrientation(wide ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -340,6 +349,9 @@ public final class MainActivity extends Activity {
     void render() {
         if (core == null) return;
         dispose();
+        if (stack.peek() != Page.TERMINAL && getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        }
         if (core.username().isEmpty() || (setup && !core.running())) {
             appearance(false);
             drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
@@ -363,8 +375,10 @@ public final class MainActivity extends Activity {
         if (page == Page.OVERVIEW) ui.tool(header, Icon.MENU, "Menu", ink, openMenu);
         else ui.tool(header, Icon.BACK, "Back", ink, this::back);
         ui.space(header, 4);
-        ui.expand(ui.single(ui.text(header, page.title, shell ? 17 : 21, ink, true)));
+        TextView title = ui.single(ui.text(header, page.title, shell ? 17 : 21, ink, true));
+        ui.expand(title);
         if (shell) {
+            ui.tool(header, Icon.ROTATE, "Rotate terminal", ink, this::rotateTerminal);
             ui.tool(header, Icon.FONT, "Terminal display", ink, () -> terminal.displayOptions(header));
             ui.tool(header, Icon.KEYBOARD, "Toggle keyboard", ink, () -> terminal.toggleKeyboard());
         }
@@ -375,7 +389,7 @@ public final class MainActivity extends Activity {
         frame.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
         switch (page) {
             case TERMINAL -> {
-                terminal = new TerminalPane(this, panel);
+                terminal = new TerminalPane(this, panel, header, title);
                 refresh = terminal::refresh;
             }
             case FILES, FOLDER -> {

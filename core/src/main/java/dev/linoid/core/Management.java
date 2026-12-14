@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 final class Management {
     private final MainActivity app;
@@ -271,7 +272,8 @@ final class Management {
         ui.title(body, "TERMINAL");
         option("keys", "Extra keys", "Show shortcuts, modifiers and arrows above the keyboard.", true);
         option("keyboard", "Show keyboard", "Open the software keyboard on terminal entry.", true);
-        choice("font", "Terminal font size", 14, " px", 11, 12, 13, 14, 16, 18, 20);
+        choice("font", "Terminal font size", TerminalPane.DEFAULT_FONT, " px",
+                IntStream.rangeClosed(TerminalPane.MIN_FONT, TerminalPane.MAX_FONT).toArray());
         choice("lines", "Scrollback", 2000, " lines", 500, 1000, 2000, 5000);
         ui.title(body, "MONITORING");
         choice("interval", "Process refresh interval", 2, " s", 1, 2, 5, 10);
