@@ -12,7 +12,6 @@ import android.os.StatFs;
 import android.os.SystemClock;
 import android.text.format.DateUtils;
 import android.text.format.Formatter;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -76,51 +75,63 @@ final class Dashboard {
         power.setMinWidth(ui.dp(80));
         hero.addView(actions);
 
-        ui.space(body, 8);
-        ui.title(body, "WORKSPACE");
-        LinearLayout workspace = ui.group(body);
-        ui.entry(workspace, Icon.FILES, "Filesystem", "", () -> app.navigate(Page.FILES));
-        ui.entry(workspace, Icon.STORAGE, "Storage", "Phone files and shared folders", () -> app.navigate(Page.STORAGE));
-        ui.entry(workspace, Icon.SERVICES, "Services", "", () -> app.navigate(Page.SERVICES));
-        ui.title(body, "SYSTEM");
-        LinearLayout stats = ui.group(body);
-        tasks = metric(stats, "Processes", Icon.ACTIVITY, Page.PROCESSES);
-        uptime = metric(stats, "Uptime", Icon.CLOCK, null);
-        LinearLayout resources = ui.column();
-        ui.pad(resources, 14, 12);
-        stats.addView(resources);
+        ui.space(body, 12);
+        LinearLayout cards = ui.row();
+        body.addView(cards, -1, -2);
+        LinearLayout resources = tile(cards, 1.25f);
         storage = resource(resources, "Device storage", Icon.STORAGE);
         spaceBar = gauge(resources, TEAL);
-        ui.space(resources, 13);
+        ui.space(resources, 16);
         ram = resource(resources, "Device memory", Icon.MEMORY);
         memoryBar = gauge(resources, BLUE);
-        ui.entry(stats, Icon.LOGS, "Runtime logs", "", () -> app.navigate(Page.LOGS));
+        ui.click(resources, () -> app.navigate(Page.STORAGE));
+        ui.space(cards, 10);
+        LinearLayout stats = tile(cards, 1);
+        uptime = metric(stats, "Uptime", Icon.CLOCK);
+        ui.space(stats, 16);
+        tasks = metric(stats, "Processes", Icon.ACTIVITY);
+        ui.click(stats, () -> app.navigate(Page.PROCESSES));
+
+        ui.space(body, 14);
+        shortcut(body, Icon.FILES, Page.FILES);
+        shortcut(body, Icon.STORAGE, Page.STORAGE);
+        shortcut(body, Icon.SERVICES, Page.SERVICES);
+        shortcut(body, Icon.APPS, Page.APPS);
+        shortcut(body, Icon.PACKAGE, Page.PACKAGES);
+        shortcut(body, Icon.LOGS, Page.LOGS);
         app.refresh = this::refresh;
     }
 
-    private TextView metric(LinearLayout parent, String name, Icon icon, Page target) {
-        LinearLayout row = ui.line(parent);
-        ui.icon(row, icon, TEAL, 22);
-        ui.space(row, 13);
-        ui.expand(ui.text(row, name, 15, INK, true));
-        TextView number = ui.text(row, "", 15, TEAL, true);
-        if (target != null) {
-            ui.space(row, 6);
-            ui.icon(row, Icon.NEXT, SUB, 16);
-            ui.click(row, () -> app.navigate(target));
-        }
-        return number;
+    private LinearLayout tile(LinearLayout parent, float weight) {
+        LinearLayout tile = ui.column();
+        ui.pad(tile, 12, 14);
+        tile.setBackground(ui.fill(WHITE, 17));
+        tile.setMinimumHeight(ui.dp(148));
+        parent.addView(tile, new LinearLayout.LayoutParams(0, -2, weight));
+        return tile;
+    }
+
+    private void shortcut(LinearLayout body, Icon icon, Page page) {
+        ui.entry(ui.group(body), icon, page.title, "", () -> app.navigate(page));
+    }
+
+    private void label(LinearLayout parent, String title, Icon icon) {
+        LinearLayout row = ui.row();
+        ui.icon(row, icon, TEAL, 18);
+        ui.space(row, 6);
+        ui.expand(ui.text(row, title, 13, SUB, true));
+        parent.addView(row);
+        ui.space(parent, 5);
+    }
+
+    private TextView metric(LinearLayout parent, String title, Icon icon) {
+        label(parent, title, icon);
+        return ui.text(parent, "", 21, INK, true);
     }
 
     private TextView resource(LinearLayout parent, String title, Icon icon) {
-        LinearLayout row = ui.row();
-        ui.icon(row, icon, INK, 19);
-        ui.space(row, 8);
-        ui.expand(ui.text(row, title, 14, INK, true));
-        TextView value = ui.text(row, "", 12, SUB, false);
-        value.setGravity(Gravity.END);
-        parent.addView(row);
-        return value;
+        label(parent, title, icon);
+        return ui.text(parent, "", 13, INK, true);
     }
 
     private ProgressBar gauge(LinearLayout parent, int color) {
@@ -146,7 +157,7 @@ final class Dashboard {
         update(state, active ? "Running" : stopped ? "Stopped" : core.status);
         state.setTextColor(active ? MINT : WHITE);
         String description = core.backend == RuntimePolicy.Backend.ISOLATED
-                ? "Isolated session" : "Native console  /  Not isolated";
+                ? "Isolated session" : "Compatibility Mode / Not isolated";
         update(detail, active ? description : stopped && core.status.equals("Stopped")
                 ? "Press Start to resume Linux" : stopped ? core.status : "Setting up your environment");
         String action = stopped ? "Start" : "Stop";

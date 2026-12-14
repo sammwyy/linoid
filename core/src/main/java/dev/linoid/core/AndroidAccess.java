@@ -33,7 +33,7 @@ final class AndroidAccess {
         ui.title(body, "OPTIONAL ANDROID INTEGRATIONS");
         if (Build.VERSION.SDK_INT >= 30) {
             storage = option(body, Icon.STORAGE, "All files access",
-                    "Use Download, DCIM and other shared folders directly from the native console. Without this, use Linoid in Android's file picker.",
+                    "Use Download, DCIM and other shared folders directly in compatibility mode. Without this, use Linoid in Android's file picker.",
                     this::manageStorage);
         } else {
             storage = null;
@@ -88,7 +88,7 @@ final class AndroidAccess {
         Runnable open = () -> settings(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri()));
         if (Environment.isExternalStorageManager()) open.run();
         else new AlertDialog.Builder(app).setTitle("Allow direct file access?")
-                .setMessage("All native console programs will be able to read, change and delete personal files in shared storage. This does not grant root or access to other apps' private data. You can use the file picker instead.")
+                .setMessage("All programs in compatibility mode will be able to read, change and delete personal files in shared storage. This does not grant root or access to other apps' private data. You can use the file picker instead.")
                 .setNegativeButton("Not now", null)
                 .setPositiveButton("Open Android settings", (dialog, which) -> open.run()).show();
     }

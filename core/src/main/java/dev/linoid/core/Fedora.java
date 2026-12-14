@@ -118,6 +118,8 @@ final class Fedora {
         env.put("LINOID_PROFILE", profile.name());
         env.put("USER", isolated ? "root" : profile.name());
         env.put("LOGNAME", env.get("USER"));
+        env.put("XDG_DATA_HOME", profile.directory() + "/.local/share");
+        env.put("XDG_DATA_DIRS", DesktopEntry.DATA_DIRS);
         env.put("PS1", "\\[\\e[1;32m\\]" + profile.name() + "@fedora " + (isolated ? "# " : "$ ")
                 + "\\[\\e[0m\\]");
         env.put("HISTFILE", "");
@@ -130,6 +132,7 @@ final class Fedora {
             boolean compat = Files.isRegularFile(payload.resolve("libcompat-loader.so"));
             env.put("LOADER", payload.resolve(compat ? "libcompat-loader.so" : "libloader.so").toString());
             env.put("LINOID_ROOT", root.toString());
+            env.put("LINOID_REPOS", root.resolveSibling("linoid-repositories").toString());
             if (compat) env.put("LINOID_PATHS", payload.resolve("libpaths.so").toString());
             env.put("TERMINFO", root.resolve("usr/share/terminfo").toString());
             env.put("LOCPATH", root.resolve("usr/lib/locale").toString());
@@ -168,6 +171,20 @@ final class Fedora {
         Process process = builder.start();
         if (!isolated) console = Collections.unmodifiableMap(new HashMap<>(env));
         return process;
+    }
+
+    ProcessBuilder packageCommand(String command, String argument) throws IOException {
+        var env = console;
+        if (!env.containsKey("LINOID_PATHS")) throw new IOException("Package tools unavailable");
+        var builder = new ProcessBuilder(env.get("LOADER"), "--library-path", env.get("LIBS"),
+                "--preload", env.get("LINOID_PATHS"), "--argv0", "bash", payload.resolve("libbash.so").toString(),
+                "--noprofile", "--norc", "-c", command, "linoid-packages", argument);
+        builder.environment().clear();
+        builder.environment().putAll(env);
+        builder.environment().put("BASH_ENV", env.get("CONSOLE_RC"));
+        builder.environment().put("TERM", "dumb");
+        builder.environment().put("LC_ALL", "C.UTF-8");
+        return builder.directory(root.toFile()).redirectErrorStream(true);
     }
 
     String serviceCommand(String action, String unit) throws IOException, InterruptedException {

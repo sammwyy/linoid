@@ -56,7 +56,7 @@ final class StoragePane {
             }
         }
         if (!console) {
-            ui.entry(places, Icon.STORAGE, "Phone storage", "Available in a running native console", null);
+            ui.entry(places, Icon.STORAGE, "Phone storage", "Available in compatibility mode", null);
         } else if (Build.VERSION.SDK_INT >= 30 && !primary) {
             ui.entry(places, Icon.STORAGE, "Phone storage", "Review access to Downloads, photos and more",
                     () -> app.navigate(MainActivity.Page.ACCESS));

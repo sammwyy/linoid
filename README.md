@@ -50,10 +50,14 @@ No active shell, command or service migrates between modes.
   inspect a job or request termination. **Filesystem** opens at `/`. Tap the magnifier to filter the
   directory, `+` to create a file or folder, and a file to preview it.
   The browser does not follow arbitrary symbolic links.
-- **Diagnostics** groups the runtime logs, Fedora release, kernel capabilities,
-  Android environment and raw mount table. **Applications**
-  lists added commands in console mode. **Services** manages user units
-  in the native console. Desktop entry launch requires an isolated session.
+- **Applications** shows visible `.desktop` entries, not a list of binaries.
+  It scans `~/.local/share/applications` followed by the `applications`
+  directories under `/usr/local/share`, `/opt/linoid/share` and `/usr/share`.
+  Tap a launcher to inspect its path and command. Only simple executables
+  can be launched in an isolated session. A display server is not included.
+- **Packages** manages DNF in compatibility mode. **Services** manages
+  user units. **Diagnostics** groups the runtime logs, Fedora release,
+  kernel capabilities, Android environment and raw mount table.
 - Leave the activity to keep a running session in a foreground service.
   **Stop** pauses startup across launches until **Start**. Configure
   **Start on open** in Settings. Android may stop the app; closing
@@ -165,6 +169,21 @@ services. Closing the UI leaves the session running; exiting Bash or
 stopping Core also stops the manager.
 
 ## Installing console applications
+
+Open **Packages** in a running compatibility session:
+
+- **Installed** filters local packages. Tap an item for its version,
+  architecture and summary, or use **Check** to run `dnf check`.
+- **Find** searches enabled Fedora repositories by package name. Tap a
+  result and confirm **Install** to download and verify it and its dependencies.
+- **Repos** enables or disables the official Fedora 44 base and updates
+  sources. The selection persists across launches and applies to the next
+  DNF invocation in an existing terminal. **Refresh metadata** updates the
+  index, not the installed software. Custom repository URLs are not supported.
+
+<img src="docs/core-packages.png" width="235" alt="Installed package list"> <img src="docs/core-search.png" width="235" alt="Package search results"> <img src="docs/core-repos.png" width="235" alt="Fedora repository controls">
+
+The same operations are available in the terminal:
 
 ```sh
 dnf list --installed coreutils

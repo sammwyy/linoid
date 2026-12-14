@@ -30,7 +30,8 @@ final class Management {
             case SETTINGS -> settings();
             case PROCESSES -> processes();
             case PROCESS -> process();
-            case SERVICES, SERVICE, JOURNAL, APPS -> workloads(page);
+            case SERVICES, SERVICE, JOURNAL -> services(page);
+            case APPS -> new ApplicationsPane(app, body);
             case DIAGNOSTICS -> {
                 ui.title(body, "SESSION");
                 LinearLayout session = ui.group(body);
@@ -170,45 +171,20 @@ final class Management {
                 }).show();
     }
 
-    private void workloads(Page page) {
-        boolean services = page != Page.APPS;
+    private void services(Page page) {
         if (!core.running()) {
-            ui.text(ui.card(body), "Start Fedora to manage " + (services ? "services." : "applications."), 15, INK, false);
+            ui.text(ui.card(body), "Start Fedora to manage services.", 15, INK, false);
             ui.entry(ui.group(body), Icon.HOME, "Go to overview", "", () -> app.navigate(Page.OVERVIEW));
             app.refresh = () -> { if (core.running()) app.render(); };
             return;
         }
-        if (services && core.backend == RuntimePolicy.Backend.CONSOLE) {
-            new ServicePane(app, body, page);
-            return;
-        }
         if (core.backend == RuntimePolicy.Backend.CONSOLE) {
-            ui.item(body, Icon.TERMINAL, "Open terminal", "Install tools with dnf install NAME",
-                    () -> app.navigate(Page.TERMINAL));
-            ui.title(body, "INSTALLED COMMANDS");
-            app.files.execute(() -> {
-                try {
-                    List<GuestFiles.Entry> commands = GuestFiles.list(core.fedora.root, "opt/linoid/bin");
-                    app.runOnUiThread(() -> {
-                        if (!body.isAttachedToWindow()) return;
-                        LinearLayout list = ui.card(body);
-                        for (var entry : commands) {
-                            if (entry.directory() || !entry.name().matches("[a-zA-Z0-9_][a-zA-Z0-9_.+-]*")) continue;
-                            ui.pad(ui.code(list, entry.name()), 0, 7);
-                        }
-                        if (list.getChildCount() == 0) ui.text(list, "No added commands yet", 14, SUB, false);
-                    });
-                } catch (Exception error) {
-                    app.runOnUiThread(() -> {
-                        if (body.isAttachedToWindow()) ui.text(body, "No added commands available", 14, SUB, false);
-                    });
-                }
-            });
+            new ServicePane(app, body, page);
             return;
         }
         Session session = core.session;
         if (page == Page.JOURNAL) {
-            ui.text(ui.card(body), "The user journal is only available in the native console.", 14, SUB, false);
+            ui.text(ui.card(body), "The user journal is only available in compatibility mode.", 14, SUB, false);
             return;
         }
         if (page == Page.SERVICE) {
@@ -233,46 +209,24 @@ final class Management {
             };
             return;
         }
-        ui.text(ui.card(body), services ? "Foreground executables in /" + Workload.SERVICES
-                : "Simple desktop entries in /" + Workload.APPLICATIONS, 15, SUB, false);
+        ui.text(ui.card(body), "Foreground executables in /" + Workload.SERVICES, 15, SUB, false);
         app.files.execute(() -> {
             try {
-                List<Workload> catalog = GuestFiles.catalog(core.fedora.root, services);
+                List<Workload> catalog = GuestFiles.services(core.fedora.root);
                 app.runOnUiThread(() -> {
                     if (!body.isAttachedToWindow()) return;
                     if (catalog.isEmpty()) ui.text(body, "No supported entries", 15, SUB, false);
                     LinearLayout rows = ui.group(body);
-                    for (Workload item : catalog) ui.entry(rows, services ? Icon.SERVICES : Icon.APPS,
-                            item.name(), services ? "" : item.executable(), () -> {
-                                if (services) {
-                                    app.selectedService = item.name();
-                                    app.navigate(Page.SERVICE);
-                                } else core.launchWorkload(item);
-                            });
+                    for (Workload item : catalog) ui.entry(rows, Icon.SERVICES, item.name(), "", () -> {
+                        app.selectedService = item.name();
+                        app.navigate(Page.SERVICE);
+                    });
                 });
             } catch (Exception e) {
                 app.runOnUiThread(() -> ui.text(body, e.getMessage(), 14, RED, false));
             }
         });
-        LinearLayout running = ui.column();
-        body.addView(running);
-        app.refresh = new Runnable() {
-            Map<Integer, String> previous = Collections.emptyMap();
-            @Override public void run() {
-                if (!core.running() || session != core.session) { app.render(); return; }
-                if (services) return;
-                Map<Integer, String> jobs = core.running() ? session.jobs() : Collections.emptyMap();
-                if (jobs.equals(previous)) return;
-                previous = jobs;
-                running.removeAllViews();
-                jobs.forEach((pid, path) -> {
-                    if (services == path.startsWith("/" + Workload.SERVICES + "/")) {
-                        ui.item(running, Icon.ACTIVITY, "Stop PID " + pid, path,
-                                () -> confirmEnd(session, pid, path));
-                    }
-                });
-            }
-        };
+        app.refresh = () -> { if (!core.running() || session != core.session) app.render(); };
     }
 
     private void option(String key, String title, String detail, boolean initial) {

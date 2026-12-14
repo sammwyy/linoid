@@ -28,8 +28,11 @@ or optional grants were needed.
   `statx`; the Android 10 app policy terminated these calls with SIGSYS.
   After selecting glibc's existing alternatives, `ls /home` listed the
   profiles, `rpm -q bash` returned `bash-5.3.9-3.fc44.x86_64`, `dnf
-  --version` reported 5.4.9.0 and `dnf check` exited 0. Downloading and
-  installing new packages on API 29 remains untested.
+  --version` reported 5.4.9.0 and `dnf check` exited 0.
+- In **Packages**, **Find** located `fastfetch` and **Install** added it
+  with its dependency (105 to 107 installed packages). Bash reported
+  `fastfetch 2.68.1 (x86_64)`. `dnf check` exited 0 and the UI dependency
+  check and metadata refresh both succeeded.
 - `sudo systemctl start apitest.service` launched `/usr/bin/echo`.
   `journalctl -u apitest.service -o cat` showed the test message and exit
   status 0. `journalctl --verify` passed. The test unit was removed.
@@ -46,6 +49,19 @@ The same x86-64 test build passed `tools/check-device --setup` and
 WebView 133, `6.6.66-android15-8-gb66429556fb8-ab13070261`, SELinux enforcing).
 It ran in native console mode without optional grants. This is not a
 retest of the physical Xiaomi. Android 11-15 remain untested.
+
+Two `.desktop` files with the same ID in the profile and system paths
+produced one entry with the profile's name. Disabling `updates` in Repos
+removed it from `dnf repolist` and re-enabling it restored it in the same
+Bash session. Both sources could also be disabled together.
+
+### Android 10 Go hardware
+
+The USB-connected Motorola moto e(6i) reported Android 10 (API 29),
+`zygote32`, `armeabi-v7a,armeabi`, no 64-bit ABI, and kernel `4.14.133+`
+with `uname -m` reporting `armv7l`. ADB worked, but this Android installation
+cannot run the ARM64 APK. This is an ABI limitation, not a general exclusion
+of Android Go. No app installation or Fedora execution was attempted there.
 
 ### Repeat on an emulator
 

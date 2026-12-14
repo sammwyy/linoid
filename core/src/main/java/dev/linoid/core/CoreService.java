@@ -27,13 +27,15 @@ import java.util.concurrent.Executors;
 public final class CoreService extends Service {
     static final String STRICT = "strict", AUTO = "auto", STOP = "stop";
     private static final String CHANNEL = "runtime";
-    private final Handler main = new Handler(Looper.getMainLooper());
+    final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private SharedPreferences history;
     private boolean destroyed;
     private volatile boolean stopping;
     long startedAt;
     Fedora fedora;
+    PackageJobs packages;
+    private String pendingFinish;
     AndroidBridge bridge;
     AndroidStorage storage;
     private Runnable stopWatchingVolumes;
@@ -220,6 +222,7 @@ public final class CoreService extends Service {
             return;
         }
         session = started;
+        packages = backend == RuntimePolicy.Backend.CONSOLE ? new PackageJobs(this, fedora) : null;
         Thread output = new Thread(started::readOutput, "fedora-output");
         Thread events = new Thread(started::readEvents, "supervisor-events");
         output.start();
@@ -234,7 +237,7 @@ public final class CoreService extends Service {
                     if (stopping) finish("Stopped");
                     else if (RuntimePolicy.canRetry(backend, STRICT.equals(mode), started.ready, code)) {
                         String reason = "Isolation setup failed (" + code + "): " + started.log().trim();
-                        record("Starting native console", true);
+                        record("Starting in compatibility mode", true);
                         session = null;
                         worker.execute(() -> launch(RuntimePolicy.Backend.CONSOLE, reason));
                     } else if (!started.ready && code == 159) finish("Host rejected a system call (SIGSYS)");
@@ -254,7 +257,7 @@ public final class CoreService extends Service {
         if (started.ready) {
             history.edit().putString("profile", profile.name()).apply();
             startedAt = SystemClock.elapsedRealtime();
-            record(backend == RuntimePolicy.Backend.ISOLATED ? "Running - isolated" : "Running - native console", true);
+            record(backend == RuntimePolicy.Backend.ISOLATED ? "Running - isolated" : "Running - Compatibility Mode / Not isolated", true);
             startForeground(1, notification());
             send("P");
         } else if (remaining == 0) {
@@ -288,6 +291,11 @@ public final class CoreService extends Service {
         if (mode == null || stopping) return;
         history.edit().putBoolean("paused", true).apply();
         stopping = true;
+        if (packages != null && packages.active != null) {
+            record("Stopping after package operation", true);
+            startForeground(1, notification());
+            return;
+        }
         record("Stopping", true);
         if (session != null) shutdown(session);
     }
@@ -299,7 +307,21 @@ public final class CoreService extends Service {
         }, 2500);
     }
 
+    void packagesFinished() {
+        if (pendingFinish != null) {
+            String message = pendingFinish;
+            pendingFinish = null;
+            finish(message);
+        } else if (stopping && session != null) shutdown(session);
+    }
+
     private void finish(String message) {
+        if (packages != null && packages.active != null) {
+            pendingFinish = message;
+            record("Waiting for package operation", true);
+            return;
+        }
+        packages = null;
         storage.direct = false;
         bridge.stopResolver();
         if (destroyed) return;

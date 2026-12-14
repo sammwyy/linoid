@@ -1,14 +1,30 @@
 # Console only. Isolated Fedora uses its own unmodified DNF and RPM.
 __dnf() {
     local mirror=https://dl.fedoraproject.org/pub/fedora/linux
+    # Read the selection per invocation so an open terminal sees UI changes.
+    local selection=all
+    local -a sources=()
+    if [[ -n ${LINOID_REPOS:-} && -f $LINOID_REPOS && ! -L $LINOID_REPOS ]]; then
+        IFS= read -r selection < "$LINOID_REPOS" || return 1
+        case $selection in
+            all|fedora|updates|none) ;;
+            *) echo "Invalid repository selection." >&2; return 1 ;;
+        esac
+    fi
+    # DNF5 applies --disable-repo before --repofrompath sources exist.
+    if [[ $selection == all || $selection == fedora ]]; then
+        sources+=(--repofrompath="fedora,$mirror/releases/44/Everything/\$basearch/os/")
+    fi
+    if [[ $selection == all || $selection == updates ]]; then
+        sources+=(--repofrompath="updates,$mirror/updates/44/Everything/\$basearch/")
+    fi
     __linux_elf "$LINOID_ROOT/usr/bin/dnf5" dnf5 --installroot="$LINOID_ROOT" \
         --releasever=44 --no-plugins --exclude='*.i686' --setopt=install_weak_deps=False --setopt=optional_metadata_types= \
         --setopt="cachedir=$LINOID_ROOT/var/cache/linoid" \
         --setopt="logdir=$LINOID_ROOT/var/log/linoid" \
         --setopt="reposdir=$LINOID_ROOT/var/empty" \
         --setopt="sslcacert=$CURL_CA_BUNDLE" \
-        --repofrompath="fedora,$mirror/releases/44/Everything/\$basearch/os/" \
-        --repofrompath="updates,$mirror/updates/44/Everything/\$basearch/" "$@"
+        "${sources[@]}" "$@"
 }
 
 __package_rpm() {

@@ -32,7 +32,8 @@ public final class MainActivity extends Activity {
         OVERVIEW("Overview", Icon.HOME), TERMINAL("Terminal", Icon.TERMINAL),
         FILES("Filesystem", Icon.FILES), STORAGE("Storage", Icon.STORAGE),
         PROCESSES("Processes", Icon.ACTIVITY), SERVICES("Services", Icon.SERVICES),
-        APPS("Applications", Icon.APPS), DIAGNOSTICS("Diagnostics", Icon.CHIP), SETTINGS("Settings", Icon.SETTINGS),
+        APPS("Applications", Icon.APPS), PACKAGES("Packages", Icon.PACKAGE),
+        DIAGNOSTICS("Diagnostics", Icon.CHIP), SETTINGS("Settings", Icon.SETTINGS),
         DISTRO("Distribution", Icon.DISTRO), KERNEL("Kernel", Icon.CHIP), MOUNTS("Mount table", Icon.STORAGE),
         BRIDGE("Android values", Icon.BRIDGE), LOGS("Runtime logs", Icon.LOGS), ACCESS("Android access", Icon.BRIDGE),
         SERVICE("Service details", Icon.SERVICES), JOURNAL("Service journal", Icon.LOGS),
@@ -68,6 +69,7 @@ public final class MainActivity extends Activity {
     String selectedService;
     int serviceFilter;
     int serviceScroll;
+    int packageTab;
     boolean byMemory;
     int selectedPid;
     String selectedTask;
@@ -112,6 +114,7 @@ public final class MainActivity extends Activity {
             selectedService = state.getString("service");
             serviceFilter = state.getInt("serviceFilter");
             serviceScroll = state.getInt("serviceScroll");
+            packageTab = state.getInt("packageTab");
             selectedPid = state.getInt("pid");
             selectedTask = state.getString("task");
             processSession = state.getLong("processSession");
@@ -168,6 +171,7 @@ public final class MainActivity extends Activity {
         state.putString("service", selectedService);
         state.putInt("serviceFilter", serviceFilter);
         state.putInt("serviceScroll", serviceScroll);
+        state.putInt("packageTab", packageTab);
         state.putInt("pid", selectedPid);
         state.putString("task", selectedTask);
         state.putLong("processSession", processSession);
@@ -317,7 +321,7 @@ public final class MainActivity extends Activity {
             default -> active;
         };
         for (Page page : new Page[]{Page.OVERVIEW, Page.TERMINAL, Page.FILES, Page.STORAGE,
-                Page.PROCESSES, Page.SERVICES, Page.APPS, Page.DIAGNOSTICS, Page.SETTINGS}) {
+                Page.APPS, Page.PACKAGES, Page.PROCESSES, Page.SERVICES, Page.DIAGNOSTICS, Page.SETTINGS}) {
             if (page == Page.OVERVIEW) ui.title(menu, "WORKSPACE");
             if (page == Page.PROCESSES) ui.title(menu, "SYSTEM");
             LinearLayout row = ui.row();
@@ -380,6 +384,7 @@ public final class MainActivity extends Activity {
                 refresh = browser::refresh;
             }
             case STORAGE -> new StoragePane(this, ui.content(panel));
+            case PACKAGES -> new PackagesPane(this, panel);
             case ACCESS -> access = new AndroidAccess(this, ui.content(panel));
             case OVERVIEW -> new Dashboard(this, ui.content(panel));
             default -> new Management(this, ui.content(panel), page);

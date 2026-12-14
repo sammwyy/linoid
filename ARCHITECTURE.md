@@ -126,6 +126,18 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   helpers use explicit package paths instead. Calls inside libc, direct
   syscalls, absolute symlinks and unhandled operations are not virtualized.
   This is compatibility, not isolation. The isolated Fedora image is unchanged.
+- `ApplicationsPane` indexes `.desktop` files in XDG precedence order,
+  including relocated packages. The profile data home shadows shared
+  desktop IDs even for hidden entries. `DesktopEntry` separates display
+  metadata from `Workload`'s restricted isolated launch syntax. The scan
+  skips links and files over 256 KiB and visits at most 2048 entries.
+- `PackagesPane` observes a session-owned `PackageJobs` runner. Fixed Bash
+  commands pass package names as positional parameters, never through
+  terminal keystrokes. UI jobs run serially off the service and UI threads.
+  Stop waits for the current UI job, not arbitrary terminal transactions.
+  `PackagesPane` reads DNF's JSON repository list. An app-private selection
+  file controls which of two pinned Fedora sources `packages.bash` adds
+  on each invocation. It contains no URLs or executable shell code.
 - `packages.bash` uses DNF5's installroot for queries and dependency
   resolution. RPM cannot chroot under the app UID. Instead, a verified
   `/usr` payload is relocated under the physical `opt/linoid` prefix.

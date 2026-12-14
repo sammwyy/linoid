@@ -21,4 +21,12 @@ public class WorkloadTest {
         assertNull(Workload.service("job\nQ"));
         assertEquals("/etc/linoid/services/my-job", Workload.service("my-job").executable());
     }
+
+    @Test public void catalogsComplexLaunchersWithoutExecutingThem() {
+        var item = DesktopEntry.parse("demo.desktop", HEADER + "Exec=edit --new-window %U\n");
+        assertEquals("Editor", item.name());
+        assertNull(item.workload());
+        assertNull(DesktopEntry.parse("demo.desktop", HEADER + "NoDisplay=true\nExec=edit"));
+        assertNull(DesktopEntry.parse("demo.desktop", HEADER + "Terminal=true\nExec=edit").workload());
+    }
 }

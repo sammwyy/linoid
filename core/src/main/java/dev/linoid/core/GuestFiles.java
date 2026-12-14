@@ -21,22 +21,13 @@ final class GuestFiles {
     record Page(String[] entries, String preview) {}
     record Entry(String name, boolean directory, String link, long size, int mode) {}
 
-    static List<Workload> catalog(Path root, boolean services) throws IOException, ErrnoException {
-        String folder = services ? Workload.SERVICES : Workload.APPLICATIONS;
+    static List<Workload> services(Path root) throws IOException, ErrnoException {
         List<Workload> entries = new ArrayList<>();
         try {
-            String[] names = inspect(root, folder).entries();
+            String[] names = inspect(root, Workload.SERVICES).entries();
             if (names == null) throw new IOException("Invalid catalog directory");
             for (String file : names) {
-                Workload item;
-                if (services) item = Workload.service(file);
-                else if (file.endsWith(".desktop")) {
-                    try {
-                        item = Workload.desktop(inspect(root, folder + "/" + file).preview());
-                    } catch (ErrnoException | IOException unreadable) {
-                        continue;
-                    }
-                } else continue;
+                Workload item = Workload.service(file);
                 if (item != null) entries.add(item);
             }
         } catch (ErrnoException error) {
@@ -150,6 +141,10 @@ final class GuestFiles {
     }
 
     static Page inspect(Path root, String relative) throws IOException, ErrnoException {
+        return inspect(root, relative, 8192);
+    }
+
+    static Page inspect(Path root, String relative, int limit) throws IOException, ErrnoException {
         try (var dir = resolve(root, relative)) {
             int mode = Os.fstat(dir.getFileDescriptor()).st_mode;
             if (OsConstants.S_ISDIR(mode)) {
@@ -159,7 +154,7 @@ final class GuestFiles {
                 return new Page(entries, "");
             }
             if (!OsConstants.S_ISREG(mode)) throw new IOException("Not a regular file");
-            byte[] data = new byte[8192];
+            byte[] data = new byte[limit];
             int count = Os.read(dir.getFileDescriptor(), data, 0, data.length);
             for (int i = 0; i < count; ++i) {
                 if (data[i] == 0) return new Page(null, "Binary file");
