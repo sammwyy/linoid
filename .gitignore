@@ -7,5 +7,7 @@ local.properties
 .cxx/
 *.jks
 *.keystore
+.signing/
+*.p12
 __pycache__/
 .env

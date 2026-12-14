@@ -7,6 +7,11 @@ sources in `protocol/`. The Gradle wrapper pins the build; Android plugins and p
 dependencies belong to the consuming module. Core uses platform Java APIs
 and a native process boundary, not a second Linux kernel.
 
+`gradle/android-version.gradle` derives both app versions from the same
+release tag. The Android release workflow isolates Gradle and native builds
+from the signing job. `tools/sign-apks` verifies that both packages have
+the same certificate, required by the signature-protected display service.
+
 The goal is to integrate Linux programs into Android rather than maintain
 a separate simulated device. Use the real kernel, Android services, storage
 volumes and standard document grants. Prefer live files over copies and

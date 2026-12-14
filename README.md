@@ -11,6 +11,15 @@ APK requires Android 10 (API 29) or newer with a **64-bit ARM64 OS**
 installation requirements, not a guarantee that the kernel will run Fedora.
 See [validation](docs/validation.md) for actual device and emulator results.
 
+## Download
+
+Get **Linoid** and **Linoid Compositor** from the
+[latest GitHub release](https://github.com/sammwyy/linoid/releases/latest).
+Install both ARM64 APKs from the same release for graphical apps, or just
+Linoid for the terminal. Open Linoid; the Compositor has no launcher icon.
+Release and debug builds have different signatures. Back up your Fedora
+files before switching: uninstalling an APK deletes its private data.
+
 ## Using Core
 
 Open **Linoid**, choose a Linux profile name, tap **Continue**, review
@@ -323,6 +332,26 @@ installs and opens Core without needing Android root.
 On an x86-64 Android emulator it selects `-Px86Test` and writes a separate
 test APK under `core/build/x86Test/outputs/apk/debug/`. This runs x86-64
 Fedora, not an emulated copy of the ARM64 payload.
+
+## Publishing a release
+
+Push a tag such as `v0.1.0` to run [Android release](.github/workflows/release.yml).
+Use `vMAJOR.MINOR.PATCH` with no leading zeroes and minor/patch below 1000.
+Both APKs use the tag without `v` and the Android version code
+`major * 1000000 + minor * 1000 + patch`. Add `docs/releases/<tag>.md`
+before tagging for custom release notes; otherwise GitHub generates them.
+
+Configure these repository Actions secrets **once**, before pushing the
+first tag. Use the same private key for both packages and all updates:
+
+- `LINOID_KEYSTORE_BASE64`: base64 of a PKCS12 keystore with alias `linoid`.
+- `LINOID_KEYSTORE_PASSWORD`: the shared keystore and key password.
+
+Keep a separate secure backup of the key and password. Do not commit them.
+The build job runs unit tests, lint and both ARM64 release builds without
+signing credentials. A separate job signs the APKs, verifies the certificates,
+package names, versions, ABI and alignment, then publishes both APKs and
+`SHA256SUMS` to the tagged release. Check downloads with `sha256sum -c SHA256SUMS`.
 
 ## Runtime requirements
 

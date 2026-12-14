@@ -1,0 +1,13 @@
+// Keep both APKs on the same upgrade path, independent of CI run numbers.
+def version = providers.gradleProperty('linoidVersion').getOrElse('0.1.0')
+if (!(version ==~ /(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,2})){2}/)) {
+    throw new GradleException("Expected a numeric MAJOR.MINOR.PATCH version: $version")
+}
+def (major, minor, patch) = version.tokenize('.').collect { it.toInteger() }
+def code = major * 1000000L + minor * 1000 + patch
+if (code < 1 || code > 2100000000L) throw new GradleException("Version out of Android range: $version")
+
+android.defaultConfig {
+    versionName version
+    versionCode code.toInteger()
+}

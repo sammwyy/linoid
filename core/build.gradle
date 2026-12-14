@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application' version '8.9.1'
 }
 
+apply from: rootProject.file('gradle/android-version.gradle')
+
 def hostTest = providers.gradleProperty('x86Test').isPresent()
 if (hostTest) layout.buildDirectory.set(layout.projectDirectory.dir('build/x86Test'))
 def abi = hostTest ? 'x86_64' : 'arm64-v8a'
@@ -18,8 +20,6 @@ android {
         applicationId 'dev.linoid.core'
         minSdk minimumApi
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
         ndk { abiFilters abi }
     }
 

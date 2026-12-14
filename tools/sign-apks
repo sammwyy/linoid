@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tag=${1:?Usage: tools/sign-apks vMAJOR.MINOR.PATCH KEYSTORE}
+key=${2:?Missing signing keystore}
+: "${LINOID_KEYSTORE_PASSWORD:?Missing signing password}"
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release tag" >&2; exit 1; }
+sdk="${ANDROID_HOME:?}/build-tools/35.0.0"
+out=build/release
+mkdir -p "$out"
+
+signer=
+files=()
+for module in core compositor; do
+    if [[ $module == core ]]; then
+        label=Linoid
+        package=dev.linoid.core
+    else
+        label=Linoid-Compositor
+        package=dev.linoid.compositor
+    fi
+    input="$module/build/outputs/apk/release/$module-release-unsigned.apk"
+    name="$label-${tag#v}-arm64-v8a.apk"
+    apk="$out/$name"
+    "$sdk/apksigner" sign --ks "$key" --ks-key-alias linoid --ks-pass env:LINOID_KEYSTORE_PASSWORD \
+        --v4-signing-enabled false --out "$apk" "$input"
+    cert=$("$sdk/apksigner" verify --print-certs "$apk")
+    digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert")
+    if [[ -z $digest || (-n $signer && $signer != "$digest") ]]; then
+        echo "Missing or mismatched signing certificate: $apk" >&2
+        exit 1
+    fi
+    signer=$digest
+    "$sdk/zipalign" -c -P 16 4 "$apk"
+    info=$("$sdk/aapt" dump badging "$apk")
+    if [[ $info != "package: name='$package' "* || $info != *"versionName='${tag#v}'"* ||
+          $info == *application-debuggable* ]] || ! grep -Fxq "native-code: 'arm64-v8a'" <<< "$info"; then
+        echo "Unexpected package, version, ABI or debug flag: $apk" >&2
+        exit 1
+    fi
+    files+=("$name")
+done
+echo "Signing certificate SHA-256: $signer"
+cd "$out"
+sha256sum "${files[@]}" > SHA256SUMS
+sha256sum --check SHA256SUMS
