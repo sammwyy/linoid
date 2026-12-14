@@ -215,6 +215,13 @@ operations, arbitrary interpreters, hard links or a display may not work.
 No base upgrades or removal. This is not a general replacement for Fedora
 package management. Do not stop Core during an RPM transaction.
 
+`dnf install htop` installs Fedora's process monitor. Run `htop` in the
+terminal and press `q` to return to Bash. Android limits which processes
+the app can see. In compatibility mode, if Android denies `/proc/stat`,
+the CPU bars estimate busy time from available CPU idle counters without
+a user/kernel split. Missing counters can leave individual bars unavailable.
+Memory, uptime and load refer to the device, not just the visible processes.
+
 ## Build and install
 
 Use Linux x86-64 with JDK 21, Python 3.11+, Android SDK platform 35, build

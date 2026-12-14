@@ -91,7 +91,8 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     supervisor = work / "supervisor"
     paths = work / "libpaths.so"
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-O2", "-std=c17", "-shared", "-fPIC",
-                    repo / "core/fedora/paths.c", repo / "core/fedora/exec.c", "-ldl", "-o", paths], check=True)
+                    repo / "core/fedora/paths.c", repo / "core/fedora/exec.c", repo / "core/fedora/htop.c",
+                    "-ldl", "-o", paths], check=True)
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-O2", "-std=c17",
                     src / "main/c/supervisor.c", "-o", supervisor], check=True)
     subprocess.run(["javac", "-d", work, src / "main/java/dev/linoid/core/RootImage.java",

@@ -186,6 +186,23 @@ IME and extra keys open, changing Aa from 10 to 11 px changed `stty size`
 from `24 57` to `20 52` in the same session. The smaller setting was
 restored. `tree -C` rendered color in the terminal.
 
+### Interactive process monitor
+
+On the Xiaomi 25078RA3EL (Android 16, ARM64, SELinux enforcing),
+Fedora's `htop-3.4.1-3.fc44.aarch64` first failed on `_nc_safe_fopen`,
+then on denied access to `/proc/stat`. Exporting the missing symbol
+without matching the ncursesw build still crashed during terminal setup.
+With the paired libraries and restricted procfs fallback, the monitor
+showed eight changing CPU meters, memory, load, uptime and visible tasks.
+`q` exited with status 0. These meters are estimates, not a comparison
+against privileged system counters.
+
+To reproduce, install `htop` from Packages and start Core. Select the
+debug device with `ANDROID_SERIAL` and run `tools/check-htop`. It uses
+`run-as` with the installed supervisor, library links and Bash in a
+separate PTY. It checks that the task header renders and `q` exits
+successfully; it does not exercise WebView input or screen rendering.
+
 ### Native console packages
 
 The phone ran `dnf5 --version` (5.4.9.0), `dnf list --installed coreutils`

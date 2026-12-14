@@ -116,7 +116,8 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   `statx` uses glibc's `fstatat` fallback and reports only basic metadata.
   This conservative cutoff is not a kernel version test. Process-shared robust mutexes
   are unsupported. The compatibility build uses standard termios, and
-  ncurses without optional filesystem credential changes. `console.bash`
+  matching ncursesw and tinfo libraries without optional filesystem
+  credential changes. They share private ABI state. `console.bash`
   maps selected file operands and exposes RPM queries against the extracted
   tree. `paths.c` translates common libc file operations for the console
   shell and compatible dynamic programs, including many Bash redirects.
@@ -126,6 +127,12 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   helpers use explicit package paths instead. Calls inside libc, direct
   syscalls, absolute symlinks and unhandled operations are not virtualized.
   This is compatibility, not isolation. The isolated Fedora image is unchanged.
+- `paths.c` only consults `htop.c` for denied read-only requests from
+  `htop`. Boot time comes from realtime and boottime clocks, load from
+  `getloadavg`, and estimated CPU busy time from monotonic time minus
+  sysfs cpuidle residency. The running count samples readable process
+  leaders of the calling UID. No procfs mount or permission changes are
+  involved; successful kernel reads and other programs are unaffected.
 - `ApplicationsPane` indexes `.desktop` files in XDG precedence order,
   including relocated packages. The profile data home shadows shared
   desktop IDs even for hidden entries. `DesktopEntry` separates display

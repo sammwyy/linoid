@@ -142,6 +142,7 @@ final class Fedora {
             Path libs = cache.resolve("console-libs");
             if (Files.exists(libs, LinkOption.NOFOLLOW_LINKS)) RootImage.removeTree(libs);
             Files.createDirectory(libs);
+            if (compat) Files.createSymbolicLink(libs.resolve("libncursesw.so.6"), payload.resolve("libcompat-ncursesw.so"));
             for (String lib : asset("libraries").split(" ")) {
                 String target = "lib" + lib + ".so";
                 if (compat && lib.equals("libc.so.6")) target = "libcompat-c.so";

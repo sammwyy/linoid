@@ -70,13 +70,16 @@ if [[ ! -f $build/ncurses-6.6/Makefile ]]; then
     tar xf ncurses-6.6.tar.gz -C "$build"
     (
         cd "$build/ncurses-6.6"
+        # Fedora's libncursesw needs the restricted-access _nc_safe_* ABI.
         # App UIDs cannot change filesystem credentials during terminfo lookup.
         ac_cv_func_setfsuid=no CC="${prefix}gcc" LDFLAGS="-Wl,-z,max-page-size=65536" \
             ./configure --host="$host" --build=x86_64-linux-gnu --with-build-cc=gcc \
-            --with-shared --without-normal --without-debug --with-termlib=tinfo \
+            --with-shared --without-normal --without-debug --with-termlib=tinfo --disable-root-access \
             --without-progs --without-tests --without-cxx --without-ada --without-manpages \
             > configure.log
     )
 fi
 make -C "$build/ncurses-6.6" -j"${LINOID_JOBS:-$(nproc)}" libs > "$build/ncurses.log"
 "${prefix}strip" --strip-unneeded "$build/ncurses-6.6/lib/libtinfo.so.6" -o "$output/libcompat-tinfo.so"
+# Both halves share private structures that vary with the configure options.
+"${prefix}strip" --strip-unneeded "$build/ncurses-6.6/lib/libncursesw.so.6" -o "$output/libcompat-ncursesw.so"

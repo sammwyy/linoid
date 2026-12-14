@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Exercise installed htop in a separate PTY on a provisioned debug device."""
+
+import os
+import selectors
+import shlex
+import subprocess
+import time
+
+
+# Reuse the running console's library links without sending keys to its shell
+# or starting a second user manager. The test does not need network access.
+command = """
+set -eu
+root=$PWD/files/fedora44
+libs=$PWD/cache/console-libs
+payload=$(dirname "$(readlink "$libs/libc.so.6")")
+test -f "$root/opt/linoid/bin/htop" || { echo 'Install htop first' >&2; exit 1; }
+test -f "$libs/console.rc" || { echo 'Start Core first' >&2; exit 1; }
+# Android's install path may contain '=' which toybox env treats as an assignment.
+cd "$payload"
+exec env -i HOME="$libs" HTOPRC=/dev/null PATH=/nonexistent LANG=C.UTF-8 \
+    LINOID_ROOT="$root" LINOID_ANDROID_API="$(getprop ro.build.version.sdk)" \
+    GLIBC_TUNABLES=glibc.pthread.rseq=0 TERM=xterm-256color TERMINFO="$root/usr/share/terminfo" \
+    LOCPATH="$root/usr/lib/locale" LOADER="$payload/libcompat-loader.so" PAYLOAD="$payload" \
+    LIBS="$libs" LINOID_PATHS="$payload/libpaths.so" CONSOLE_RC="$libs/console.rc" \
+    ./libsupervisor.so console
+"""
+
+
+def wait_for(marker):
+    deadline = time.monotonic() + 12
+    output = b""
+    while marker not in output:
+        if not selector.select(max(0, deadline - time.monotonic())):
+            raise RuntimeError("Timed out waiting for " + repr(marker))
+        chunk = os.read(session.stdout.fileno(), 8192)
+        if not chunk:
+            raise RuntimeError("Session ended before " + repr(marker))
+        output = (output + chunk)[-65536:]
+
+
+with subprocess.Popen(["adb", "shell", "-T", "run-as dev.linoid.core sh -c " + shlex.quote(command)],
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE) as session, selectors.DefaultSelector() as selector:
+    selector.register(session.stdout, selectors.EVENT_READ)
+    try:
+        session.stdin.write(b"W30 90\nIhtop; printf 'exit=%d\\n' $?\n")
+        session.stdin.flush()
+        wait_for(b"Tasks:")
+        session.stdin.write(b"W24 60\nK71\n")
+        session.stdin.flush()
+        wait_for(b"exit=0")
+        print("Fedora htop rendered the task list and returned to Bash on q")
+    finally:
+        if session.poll() is None:
+            session.communicate(b"Q\n", timeout=8)

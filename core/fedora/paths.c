@@ -11,6 +11,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+extern FILE *htop_stat(void);
+extern int htop_metric(const char *path);
+
 // Compatibility only: the kernel still sees Android paths. Keep device,
 // procfs, sysfs and Android's app/library paths in the host view.
 static int under(const char *path, const char *base) {
@@ -74,6 +77,13 @@ __attribute__((visibility("hidden"))) const char *translate(const char *path, ch
         return NEXT(fn) call; \
     }
 
+// htop 3.4 reads stat via stdio, but uses open/read for uptime and load.
+// Other programs must still see the actual procfs access errors.
+static int htop_denied(void) {
+    return (errno == EACCES || errno == EPERM) && program_invocation_short_name
+        && !strcmp(program_invocation_short_name, "htop");
+}
+
 #define OPEN(fn, args, call) \
     int fn args { \
         mode_t mode = 0; \
@@ -85,14 +95,24 @@ __attribute__((visibility("hidden"))) const char *translate(const char *path, ch
         } \
         char buffer[PATH_MAX]; \
         const char *p = translate(path, buffer); \
-        return p ? NEXT(fn) call : -1; \
+        if (!p) return -1; \
+        int result = NEXT(fn) call; \
+        if (result < 0 && flags == O_RDONLY && htop_denied()) return htop_metric(p); \
+        return result; \
     }
 
 OPEN(open, (const char *path, int flags, ...), (p, flags, mode))
 OPEN(open64, (const char *path, int flags, ...), (p, flags, mode))
 OPEN(openat, (int fd, const char *path, int flags, ...), (fd, p, flags, mode))
 OPEN(openat64, (int fd, const char *path, int flags, ...), (fd, p, flags, mode))
-WRAP(FILE *, fopen, (const char *path, const char *mode), (p, mode), NULL)
+FILE *fopen(const char *path, const char *mode) {
+    char buffer[PATH_MAX];
+    const char *p = translate(path, buffer);
+    if (!p) return NULL;
+    FILE *file = NEXT(fopen)(p, mode);
+    if (!file && htop_denied() && !strcmp(p, "/proc/stat") && !strcmp(mode, "r")) return htop_stat();
+    return file;
+}
 WRAP(FILE *, fopen64, (const char *path, const char *mode), (p, mode), NULL)
 WRAP(DIR *, opendir, (const char *path), (p), NULL)
 WRAP(int, stat, (const char *path, struct stat *s), (p, s), -1)

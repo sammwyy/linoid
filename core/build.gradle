@@ -88,7 +88,7 @@ def support = ['resolver': 'libnss_linoid.so.2', 'rpm-path': 'librpm-path.so', '
         def source = file("fedora/${name}.c")
         def compiler = linuxCompiler('gcc')
         def binary = layout.buildDirectory.file("$payload/support/$abi/lib${name}.so").get().asFile
-        def sources = name == 'paths' ? [source, file('fedora/exec.c')] : [source]
+        def sources = name == 'paths' ? [source, file('fedora/exec.c'), file('fedora/htop.c')] : [source]
         inputs.files sources, file('fedora/build-libc')
         outputs.file binary
         doFirst { binary.parentFile.mkdirs() }
