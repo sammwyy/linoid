@@ -64,7 +64,7 @@ final class Dashboard {
         ui.space(resources, 18);
         ram = resource(resources, "Device memory", Icon.MEMORY);
         memoryBar = gauge(resources, BLUE);
-        ui.click(resources, () -> app.navigate(Page.KERNEL));
+        ui.click(resources, () -> app.navigate(Page.STORAGE));
         ui.item(body, Icon.FILES, "Filesystem", "Browse Fedora from /", () -> app.navigate(Page.FILES));
         ui.item(body, Icon.SERVICES, "Services", "Manage background programs", () -> app.navigate(Page.SERVICES));
         ui.item(body, Icon.LOGS, "Runtime logs", "Session and startup events", () -> app.navigate(Page.LOGS));

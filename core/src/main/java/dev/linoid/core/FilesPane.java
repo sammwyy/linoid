@@ -19,7 +19,6 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -27,7 +26,7 @@ import java.util.stream.Collectors;
 final class FilesPane {
     private final MainActivity app;
     private final Ui ui;
-    private final Path root;
+    private final AndroidStorage storage;
     private final LinearLayout container, crumbs, controls, search;
     private final TextView count;
     private final EditText query;
@@ -41,7 +40,7 @@ final class FilesPane {
         this.app = app;
         container = parent;
         ui = app.ui;
-        root = app.core.fedora.root;
+        storage = app.core.storage;
         ui.pad(parent, 14, 0);
         controls = ui.row();
         HorizontalScrollView path = new HorizontalScrollView(app);
@@ -153,7 +152,8 @@ final class FilesPane {
         update(count, "Reading directory...");
         app.files.execute(() -> {
             try {
-                var entries = GuestFiles.list(root, path);
+                var source = storage.locate(path);
+                var entries = GuestFiles.list(source.root(), source.relative());
                 app.runOnUiThread(() -> {
                     if (ticket != request || !container.isAttachedToWindow()) return;
                     items = entries;
@@ -177,7 +177,7 @@ final class FilesPane {
 
     private void open(GuestFiles.Entry entry) {
         String path = (app.location.isEmpty() ? "" : app.location + "/") + entry.name();
-        if (entry.directory()) {
+        if (entry.directory() || (entry.link() != null && storage.locate(path).relative().isEmpty())) {
             go(path);
             return;
         }
@@ -187,7 +187,8 @@ final class FilesPane {
         }
         app.files.execute(() -> {
             try {
-                String value = GuestFiles.inspect(root, path).preview();
+                var source = storage.locate(path);
+                String value = GuestFiles.inspect(source.root(), source.relative()).preview();
                 app.runOnUiThread(() -> preview(entry, value.isEmpty() ? "Empty file" : value));
             } catch (Exception e) {
                 app.runOnUiThread(() -> preview(entry, e.getMessage()));
@@ -201,8 +202,13 @@ final class FilesPane {
         LinearLayout body = ui.content(frame);
         ui.title(body, size(entry) + "   /   " + Integer.toOctalString(entry.mode()) + "   /   Preview up to 8 KiB");
         ui.code(body, data);
-        new AlertDialog.Builder(app).setTitle(entry.name()).setView(frame)
-                .setPositiveButton("Close", null).show();
+        var dialog = new AlertDialog.Builder(app).setTitle(entry.name()).setView(frame)
+                .setPositiveButton("Close", null);
+        if (entry.link() == null) {
+            String path = (app.location.isEmpty() ? "" : app.location + "/") + entry.name();
+            dialog.setNeutralButton("Export", (d, which) -> app.transfers.export(path, entry.name()));
+        }
+        dialog.show();
     }
 
     private void create() {
@@ -220,7 +226,8 @@ final class FilesPane {
                     String value = name.getText().toString();
                     app.files.execute(() -> {
                         try {
-                            GuestFiles.create(root, directory, value, folder[0]);
+                            var source = storage.locate(directory);
+                            GuestFiles.create(source.root(), source.relative(), value, folder[0]);
                             app.runOnUiThread(() -> { if (container.isAttachedToWindow()) load(); });
                         } catch (Exception e) {
                             app.runOnUiThread(() -> Toast.makeText(app, e.getMessage(), Toast.LENGTH_LONG).show());

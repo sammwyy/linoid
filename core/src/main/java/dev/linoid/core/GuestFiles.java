@@ -8,6 +8,8 @@ import android.system.OsConstants;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,7 +65,7 @@ final class GuestFiles {
         }
     }
 
-    private static ParcelFileDescriptor resolve(Path root, String relative) throws IOException, ErrnoException {
+    static ParcelFileDescriptor resolve(Path root, String relative) throws IOException, ErrnoException {
         ParcelFileDescriptor dir = open(root.toString());
         try {
             if (!relative.isEmpty()) {
@@ -80,6 +82,34 @@ final class GuestFiles {
         } catch (Exception failure) {
             dir.close();
             throw failure;
+        }
+    }
+
+    static void importFile(Path root, String directory, String name, InputStream source)
+            throws IOException, ErrnoException {
+        try (var dir = resolve(root, directory)) {
+            String path = "/proc/self/fd/" + dir.getFd() + "/" + StorageName.checked(name);
+            var fd = Os.open(path, OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_EXCL
+                    | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC, 0600);
+            try {
+                byte[] buffer = new byte[65536];
+                int count;
+                while ((count = source.read(buffer)) != -1) {
+                    for (int i = 0; i < count;) i += Os.write(fd, buffer, i, count - i);
+                }
+            } finally {
+                Os.close(fd);
+            }
+        }
+    }
+
+    static void exportFile(Path root, String relative, OutputStream target) throws IOException, ErrnoException {
+        try (var file = resolve(root, relative)) {
+            var fd = file.getFileDescriptor();
+            if (!OsConstants.S_ISREG(Os.fstat(fd).st_mode)) throw new IOException("Select a regular file");
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = Os.read(fd, buffer, 0, buffer.length)) > 0) target.write(buffer, 0, count);
         }
     }
 

@@ -12,6 +12,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.util.Log;
 
 import java.io.IOException;
@@ -29,6 +31,14 @@ public final class CoreService extends Service {
     long startedAt;
     Fedora fedora;
     AndroidBridge bridge;
+    AndroidStorage storage;
+    private final StorageManager.StorageVolumeCallback volumeChanges = new StorageManager.StorageVolumeCallback() {
+        @Override public void onStateChanged(StorageVolume volume) {
+            if (fedora.installed()) storage.scan();
+        }
+    };
+
+    void scanStorage() { worker.execute(storage::scan); }
     volatile Diagnostics.Report report;
     RuntimePolicy.Backend backend;
     String selection = "";
@@ -47,6 +57,8 @@ public final class CoreService extends Service {
     @Override public void onCreate() {
         fedora = new Fedora(this);
         bridge = new AndroidBridge(this);
+        storage = new AndroidStorage(this, fedora.root);
+        storage.manager.registerStorageVolumeCallback(worker, volumeChanges);
         history = getSharedPreferences("runtime", MODE_PRIVATE);
         status = history.getBoolean("active", false) ? "Interrupted - start a new session"
                 : history.getString("status", "Stopped");
@@ -146,6 +158,8 @@ public final class CoreService extends Service {
     private void launch(RuntimePolicy.Backend selected, String reason) {
         try {
             boolean isolated = selected == RuntimePolicy.Backend.ISOLATED;
+            storage.direct = !isolated;
+            storage.scan();
             if (!isolated) {
                 try {
                     bridge.startResolver();
@@ -153,7 +167,16 @@ public final class CoreService extends Service {
                     Log.w("Linoid", "Android DNS unavailable", unavailable);
                 }
             }
-            Session started = new Session(fedora.start(isolated, bridge.snapshot(), profile));
+            var environment = bridge.snapshot();
+            environment.put("LINOID_SHARED", "/" + AndroidStorage.SHARED);
+            if (!isolated) {
+                for (var volume : storage.volumes) {
+                    if ("internal".equals(volume.name()) && volume.shared() != null) {
+                        environment.put("LINOID_ANDROID_STORAGE", "/" + AndroidStorage.BASE + "/" + volume.storageName());
+                    }
+                }
+            }
+            Session started = new Session(fedora.start(isolated, environment, profile));
             main.post(() -> {
                 backend = selected;
                 selection = reason;
@@ -250,6 +273,7 @@ public final class CoreService extends Service {
     }
 
     private void finish(String message) {
+        storage.direct = false;
         bridge.stopResolver();
         if (destroyed) return;
         mode = null;
@@ -260,6 +284,7 @@ public final class CoreService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        storage.manager.unregisterStorageVolumeCallback(volumeChanges);
         bridge.stopResolver();
         if (session != null && session.process.isAlive()) shutdown(session);
         worker.shutdown();

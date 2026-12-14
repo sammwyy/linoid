@@ -47,7 +47,8 @@ final class Management {
                 };
             }
             case BRIDGE -> {
-                ui.text(ui.card(body), "Read-only values exported when Bash starts. No camera, audio, location or shared storage grants.", 15, SUB, false);
+                ui.item(body, Icon.BRIDGE, "Android access", "Manage Linux integrations", () -> app.navigate(Page.ACCESS));
+                ui.text(ui.card(body), "Read-only values exported when Bash starts. No camera, audio or location grants.", 15, SUB, false);
                 core.bridge.snapshot().forEach((key, value) -> ui.code(ui.card(body), key + "\n" + value));
             }
             case LOGS -> {
@@ -219,6 +220,7 @@ final class Management {
             else Toast.makeText(app, "Stop the session before changing profiles", Toast.LENGTH_SHORT).show();
         });
         ui.title(body, "RUNTIME");
+        ui.item(body, Icon.BRIDGE, "Android access", "Shared storage and notifications", () -> app.navigate(Page.ACCESS));
         option("auto", "Start on open", "Stop pauses automatic startup until you press Start again.", true);
         option("strict", app.getString(R.string.strict), "Never fall back to the Android app UID. Requires kernel support.", false);
         ui.text(ui.card(body), "Compatibility mode uses Core's Android identity and is not an isolated root. Run only trusted commands.", 14, SUB, false);

@@ -7,6 +7,12 @@ only module. The Gradle wrapper pins the build; Android plugins and platform
 dependencies belong to the consuming module. Core uses platform Java APIs
 and a native process boundary, not a second Linux kernel.
 
+The goal is to integrate Linux programs into Android rather than maintain
+a separate simulated device. Use the real kernel, Android services, storage
+volumes and standard document grants. Prefer live files over copies and
+identify compatibility paths as such. Isolation is a backend capability,
+not a prerequisite for using Linux tools.
+
 | Owner | Boundary |
 | --- | --- |
 | Core | Android APK, environment, process supervision, distribution data, platform bridge and administration |
@@ -96,9 +102,13 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   checks instead of `faccessat2`. Process-shared robust mutexes
   are unsupported. The compatibility build uses standard termios, and
   ncurses without optional filesystem credential changes. `console.bash`
-  maps common path arguments and exposes a subset of RPM queries against
-  the extracted tree. It does not rewrite shell redirects, globbing or system
-  calls. The original isolated Fedora image is unchanged.
+  maps selected file operands and exposes RPM queries against the extracted
+  tree. `paths.c` translates common libc file operations for the console
+  shell and compatible dynamic programs, including many Bash redirects.
+  Android device, procfs and sysfs paths remain native. DNF and the RPM
+  helpers use explicit package paths instead. Calls inside libc, direct
+  syscalls, absolute symlinks and unhandled operations are not virtualized.
+  This is compatibility, not isolation. The isolated Fedora image is unchanged.
 - `packages.bash` uses DNF5's installroot for queries and dependency
   resolution. RPM cannot chroot under the app UID. Instead, a verified
   `/usr` payload is relocated under the physical `opt/linoid` prefix.
@@ -134,6 +144,18 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   No service autostart, graphical display or general desktop-entry parser.
 - `AndroidBridge` exports a versioned, read-only launch snapshot as
   `LINOID_BRIDGE_VERSION`, `LINOID_ANDROID_API` and, when available,
-  `LINOID_BATTERY_PERCENT`. No sensitive permissions or device handles
-  are granted. A future permissioned bridge needs separate caller isolation;
-  the trusted console shares Core's UID.
+  `LINOID_BATTERY_PERCENT`. `AndroidAccess` separates install-time service
+  requirements from optional notification and shared-storage grants in setup
+  and Settings. All profiles and native console programs share Core's UID,
+  including any special all-files grant. The app never grants itself access.
+- `AndroidStorage` refreshes the Android volume registry on Core's worker.
+  Console paths under `/mnt/android` are links to Android-provided locations,
+  not bind mounts. `FilesPane` uses the framework's current directory for a
+  recognized volume, not a guest-supplied symlink target. Other links are
+  still not followed. Disconnects can leave unavailable links in Fedora.
+- `SharedDocuments` provides a single Android document root backed by
+  `/mnt/android/shared`. Android enforces `MANAGE_DOCUMENTS` or URI grants.
+  Document IDs are component-validated; opens pin the file and reject
+  symlinks, special files and multiply linked regular files. `Transfers`
+  handles explicit picker copies and saved read-only folder shortcuts.
+  It does not grant a provider URI to Linux or mirror a whole directory.

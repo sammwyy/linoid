@@ -79,6 +79,43 @@ installed both `fastfetch-2.68.1-1.fc44.aarch64` and its dependency
 `yyjson-0.12.0-2.fc44.aarch64`. `fastfetch --version` and the kernel,
 uptime and memory modules ran on the phone.
 
+### Android integration
+
+With the ARM64 path library enabled, `fastfetch -l none -s os:kernel`
+reported Fedora Linux 44 (Container Image) aarch64 and the Android kernel.
+The default Fastfetch invocation exited 0, `grep ^NAME /etc/os-release`
+read Fedora's release, `tree -L 1 /opt/linoid` listed the installed prefix,
+Bash redirected to `/tmp` inside Fedora and `dnf check` returned 0.
+The host PTY test also verifies redirection, absolute paths from `gawk`,
+and refusal to translate a parent escape.
+
+In a live console on the phone, `cd /mnt/android/internal` reached
+Core's app-specific external files directory. A test file written by Bash
+was visible in Filesystem; the Android file preview showed the same text.
+The separate ADB `run-as` context could not read that external path.
+No all-files grant was required for Core. The `SharedDocumentsTest` Android
+instrumentation test passed on the device: create and write via the
+ContentResolver, read via the Fedora path, write back via the Fedora path,
+read through the content URI, and reject symlinks and parent traversal.
+This exercises the provider under Core's UID, not a third-party editor's UI.
+
+The updated APK reopened the existing profile with no optional access
+required. The two-step setup from an empty installation, system notification
+prompt, special all-files grant and revocation, removable storage, external
+picker interactions and full reconnect smoke test remain unverified on this
+build. No permissions were granted by ADB.
+
+To repeat the provider test, prepare Fedora, stop the runtime, select an
+idle device and run:
+
+```sh
+./gradlew :core:assembleDebugAndroidTest
+adb install -r -t core/build/outputs/apk/androidTest/debug/core-debug-androidTest.apk
+adb shell am instrument -w -e class dev.linoid.core.SharedDocumentsTest dev.linoid.core.test/android.test.InstrumentationTestRunner
+```
+
+### Foreground smoke test
+
 To reproduce, select the intended device with `ANDROID_SERIAL`, run
 `tools/device install`, complete setup in Automatic mode, press Stop and
 keep Overview visible. The updated smoke test expects the default keyboard.

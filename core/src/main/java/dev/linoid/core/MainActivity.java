@@ -28,11 +28,11 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     enum Page {
         OVERVIEW("Overview", Icon.HOME), TERMINAL("Terminal", Icon.TERMINAL),
-        FILES("Filesystem", Icon.FILES), PROCESSES("Processes", Icon.ACTIVITY),
+        FILES("Filesystem", Icon.FILES), STORAGE("Storage & mounts", Icon.STORAGE), PROCESSES("Processes", Icon.ACTIVITY),
         SERVICES("Services", Icon.SERVICES), APPS("Applications", Icon.APPS),
         DISTRO("Distribution", Icon.DISTRO), KERNEL("Kernel & mounts", Icon.CHIP),
         BRIDGE("Android bridge", Icon.BRIDGE), LOGS("Runtime logs", Icon.LOGS),
-        SETTINGS("Settings", Icon.SETTINGS);
+        SETTINGS("Settings", Icon.SETTINGS), ACCESS("Android access", Icon.BRIDGE);
 
         final String title;
         final Icon icon;
@@ -47,7 +47,10 @@ public final class MainActivity extends Activity {
     private LinearLayout inset, frame, menu;
     private TerminalPane terminal;
     private FilesPane browser;
+    final Transfers transfers = new Transfers(this);
     private boolean setup;
+    boolean accessStep;
+    AndroidAccess access;
     String draft = "";
     private boolean resumed;
     private boolean attempted;
@@ -61,6 +64,8 @@ public final class MainActivity extends Activity {
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             core = ((CoreService.Local) binder).service();
+            if (core.running()) core.scanStorage();
+            transfers.resume();
             maybeStart();
             render();
             main.removeCallbacks(tick);
@@ -91,7 +96,9 @@ public final class MainActivity extends Activity {
         if (state != null) {
             for (String page : state.getStringArray("stack")) stack.addLast(Page.valueOf(page));
             location = state.getString("path", "");
+            transfers.source = state.getString("export");
             setup = state.getBoolean("setup");
+            accessStep = state.getBoolean("accessStep");
             draft = state.getString("draft", "");
         }
         if (stack.isEmpty()) stack.push(Page.OVERVIEW);
@@ -130,8 +137,15 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putStringArray("stack", stack.stream().map(Enum::name).toArray(String[]::new));
         state.putString("path", location);
+        state.putString("export", transfers.source);
         state.putString("draft", draft);
         state.putBoolean("setup", setup);
+        state.putBoolean("accessStep", accessStep);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result == RESULT_OK && data != null) transfers.receive(request, data.getData());
     }
 
     @Override protected void onStart() {
@@ -143,6 +157,13 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         maybeStart();
+        if (access != null) access.refresh();
+        if (core != null && core.running()) core.scanStorage();
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (access != null) access.refresh();
     }
 
     @Override protected void onPause() {
@@ -190,6 +211,7 @@ public final class MainActivity extends Activity {
 
     void completeSetup() {
         setup = false;
+        accessStep = false;
         draft = "";
         stack.clear();
         stack.push(Page.OVERVIEW);
@@ -200,6 +222,12 @@ public final class MainActivity extends Activity {
 
     private void back() {
         if (drawer.isDrawerVisible(drawerView)) drawer.closeDrawers();
+        else if (accessStep && core != null) {
+            if (core.mode == null) {
+                accessStep = false;
+                render();
+            }
+        }
         else if (setup && core != null && !core.username().isEmpty() && core.mode == null) {
             setup = false;
             render();
@@ -225,6 +253,7 @@ public final class MainActivity extends Activity {
         if (terminal != null) terminal.release();
         terminal = null;
         browser = null;
+        access = null;
         frame.removeAllViews();
     }
 
@@ -237,6 +266,7 @@ public final class MainActivity extends Activity {
         ui.text(brand, "Linoid Core", 21, INK, true);
         menu.addView(brand);
         for (Page page : Page.values()) {
+            if (page == Page.ACCESS) continue;
             if (page == Page.OVERVIEW) ui.title(menu, "WORKSPACE");
             if (page == Page.DISTRO) ui.title(menu, "SYSTEM");
             LinearLayout row = ui.row();
@@ -262,6 +292,7 @@ public final class MainActivity extends Activity {
             return;
         }
         setup = false;
+        accessStep = false;
         drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
         Page page = stack.peek();
         boolean shell = page == Page.TERMINAL;
@@ -294,6 +325,8 @@ public final class MainActivity extends Activity {
                 browser = new FilesPane(this, panel);
                 refresh = browser::refresh;
             }
+            case STORAGE -> new StoragePane(this, ui.content(panel));
+            case ACCESS -> access = new AndroidAccess(this, ui.content(panel));
             case OVERVIEW -> new Dashboard(this, ui.content(panel));
             default -> new Management(this, ui.content(panel), page);
         }
