@@ -137,7 +137,8 @@ final class GuestFiles {
     }
 
     static void create(Path root, String relative, String name, boolean folder) throws IOException, ErrnoException {
-        if (name.isBlank() || name.equals(".") || name.equals("..") || name.contains("/") || name.contains("\0")) {
+        if (name.codePoints().allMatch(Character::isWhitespace) || name.equals(".") || name.equals("..")
+                || name.contains("/") || name.contains("\0")) {
             throw new IOException("Enter one file or directory name");
         }
         try (var dir = resolve(root, relative)) {

@@ -23,7 +23,7 @@ final class StorageName {
     }
 
     static String checked(String name) throws IOException {
-        if (name == null || name.isBlank() || name.equals(".") || name.equals("..")
+        if (name == null || name.codePoints().allMatch(Character::isWhitespace) || name.equals(".") || name.equals("..")
                 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.chars().anyMatch(Character::isISOControl)
                 || name.getBytes(StandardCharsets.UTF_8).length > 255) throw new IOException("Invalid Android file name");
         return name;

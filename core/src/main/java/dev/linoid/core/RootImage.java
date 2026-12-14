@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.LinkedHashMap;
@@ -14,6 +15,17 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 final class RootImage {
+    static String readText(InputStream source) throws IOException {
+        byte[] bytes = new byte[4096];
+        int used = 0;
+        while (used < bytes.length) {
+            int count = source.read(bytes, used, bytes.length - used);
+            if (count < 0) return new String(bytes, 0, used, StandardCharsets.UTF_8);
+            used += count;
+        }
+        throw new IOException("Metadata exceeds 4095 bytes");
+    }
+
     private static Path inside(Path root, String name) throws IOException {
         Path path = root.resolve(name);
         if (!path.normalize().equals(path) || !path.startsWith(root) || path.equals(root)) {
@@ -36,8 +48,8 @@ final class RootImage {
                 switch (name.charAt(0)) {
                     case 'd' -> Files.createDirectories(path);
                     case 's', 'h' -> {
-                        String link = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
-                        if (name.startsWith("s")) symbolic.put(path, Path.of(link));
+                        String link = readText(zip);
+                        if (name.startsWith("s")) symbolic.put(path, Paths.get(link));
                         else hard.put(path, inside(stage, link));
                     }
                     case 'x', 'f' -> {

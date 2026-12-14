@@ -6,7 +6,7 @@ import android.system.OsConstants;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
@@ -15,7 +15,7 @@ final class Diagnostics {
 
     private static String read(String path) {
         try {
-            return new String(Files.readAllBytes(Path.of(path))).trim();
+            return new String(Files.readAllBytes(Paths.get(path))).trim();
         } catch (IOException e) {
             return "Unavailable: " + e.getMessage();
         }
@@ -31,7 +31,7 @@ final class Diagnostics {
         for (String line : read("/proc/self/status").split("\n")) {
             if (line.matches("(Seccomp.*|CapEff|NoNewPrivs):.*")) text.append(line).append('\n');
         }
-        String[] namespaces = Path.of("/proc/self/ns").toFile().list();
+        String[] namespaces = Paths.get("/proc/self/ns").toFile().list();
         text.append("Namespaces: ").append(Arrays.toString(namespaces)).append('\n');
         return new Report(text.toString(), probe(fedora, namespaces));
     }
@@ -50,7 +50,7 @@ final class Diagnostics {
                 return probe.exitValue() == 0
                         ? new RuntimePolicy.Probe(true, "Namespace creation succeeded")
                         : new RuntimePolicy.Probe(false, "Namespace probe exited " + probe.exitValue()
-                                + ": " + new String(output.readAllBytes()).trim());
+                                + ": " + RootImage.readText(output).trim());
             }
         } catch (IOException | InterruptedException e) {
             return new RuntimePolicy.Probe(false, "Probe failed: " + e.getMessage());

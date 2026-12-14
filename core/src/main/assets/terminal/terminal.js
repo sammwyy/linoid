@@ -1,5 +1,13 @@
 'use strict';
 
+// The Android 10 WebView predates the DOM method used by xterm's row renderer.
+if (!Element.prototype.replaceChildren) {
+    Element.prototype.replaceChildren = function (...children) {
+        this.textContent = '';
+        this.append(...children);
+    };
+}
+
 window.addEventListener('message', event => {
     const channel = event.ports[0];
     const config = JSON.parse(event.data);

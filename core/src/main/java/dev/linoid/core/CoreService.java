@@ -5,9 +5,13 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -32,11 +36,34 @@ public final class CoreService extends Service {
     Fedora fedora;
     AndroidBridge bridge;
     AndroidStorage storage;
-    private final StorageManager.StorageVolumeCallback volumeChanges = new StorageManager.StorageVolumeCallback() {
-        @Override public void onStateChanged(StorageVolume volume) {
-            if (fedora.installed()) storage.scan();
+    private Runnable stopWatchingVolumes;
+
+    private void watchVolumes() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            var callback = new StorageManager.StorageVolumeCallback() {
+                @Override public void onStateChanged(StorageVolume volume) {
+                    if (fedora.installed()) storage.scan();
+                }
+            };
+            storage.manager.registerStorageVolumeCallback(worker, callback);
+            stopWatchingVolumes = () -> storage.manager.unregisterStorageVolumeCallback(callback);
+        } else {
+            var receiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context context, Intent intent) {
+                    worker.execute(() -> {
+                        if (fedora.installed()) storage.scan();
+                    });
+                }
+            };
+            IntentFilter media = new IntentFilter(Intent.ACTION_MEDIA_MOUNTED);
+            media.addAction(Intent.ACTION_MEDIA_UNMOUNTED);
+            media.addAction(Intent.ACTION_MEDIA_REMOVED);
+            media.addAction(Intent.ACTION_MEDIA_BAD_REMOVAL);
+            media.addDataScheme("file");
+            registerReceiver(receiver, media);
+            stopWatchingVolumes = () -> unregisterReceiver(receiver);
         }
-    };
+    }
 
     void scanStorage() { worker.execute(storage::scan); }
     volatile Diagnostics.Report report;
@@ -58,7 +85,7 @@ public final class CoreService extends Service {
         fedora = new Fedora(this);
         bridge = new AndroidBridge(this);
         storage = new AndroidStorage(this, fedora.root);
-        storage.manager.registerStorageVolumeCallback(worker, volumeChanges);
+        watchVolumes();
         history = getSharedPreferences("runtime", MODE_PRIVATE);
         status = history.getBoolean("active", false) ? "Interrupted - start a new session"
                 : history.getString("status", "Stopped");
@@ -284,7 +311,7 @@ public final class CoreService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
-        storage.manager.unregisterStorageVolumeCallback(volumeChanges);
+        stopWatchingVolumes.run();
         bridge.stopResolver();
         if (session != null && session.process.isAlive()) shutdown(session);
         worker.shutdown();

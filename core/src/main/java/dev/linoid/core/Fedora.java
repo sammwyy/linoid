@@ -8,7 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -18,13 +21,13 @@ final class Fedora {
     final Path payload;
     private final Path cache;
     private final AssetManager assets;
-    private volatile Map<String, String> console = Map.of();
+    private volatile Map<String, String> console = Collections.emptyMap();
 
     Fedora(Context context) {
         Path files = context.getFilesDir().toPath();
         root = files.resolve("fedora44");
         cache = context.getCacheDir().toPath();
-        payload = Path.of(context.getApplicationInfo().nativeLibraryDir);
+        payload = Paths.get(context.getApplicationInfo().nativeLibraryDir);
         assets = context.getAssets();
     }
 
@@ -43,7 +46,7 @@ final class Fedora {
 
     String asset(String name) throws IOException {
         try (var stream = assets.open(name)) {
-            return new String(stream.readAllBytes(), StandardCharsets.UTF_8).trim();
+            return RootImage.readText(stream).trim();
         }
     }
 
@@ -93,7 +96,7 @@ final class Fedora {
     }
 
     Process start(boolean isolated, Map<String, String> bridge, Profile profile) throws IOException {
-        console = Map.of();
+        console = Collections.emptyMap();
         Path home = profile.prepare(root);
         Path sudo = directory(root, "usr/local/bin").resolve("sudo");
         if (!Files.exists(sudo, LinkOption.NOFOLLOW_LINKS)) {
@@ -163,7 +166,7 @@ final class Fedora {
             builder.directory(home.toFile());
         }
         Process process = builder.start();
-        if (!isolated) console = Map.copyOf(env);
+        if (!isolated) console = Collections.unmodifiableMap(new HashMap<>(env));
         return process;
     }
 
@@ -193,7 +196,7 @@ final class Fedora {
                 args.add("-n40");
                 if (unit != null) args.add("--unit=" + unit);
             }
-            case "list-units" -> args.addAll(java.util.List.of("list-units", "--plain", "--all", "--no-legend", "--full"));
+            case "list-units" -> Collections.addAll(args, "list-units", "--plain", "--all", "--no-legend", "--full");
             case "daemon-reload" -> args.add(action);
             case "start", "stop", "restart" -> {
                 if (unit == null) throw new IOException("Missing unit name");

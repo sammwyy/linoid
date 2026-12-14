@@ -45,7 +45,11 @@ app sandbox alone is not a container.
   Minimal 44 is a single pinned OCI layer per architecture. The ARM64
   manifest is `sha256:9b693c975bac1f1ed57bf39bbd06577b48109386f11412b59539379dbd006e42`.
   Only `tools/test-runtime` and the optional `-Px86Test` build use amd64 on
-  x86-64. No emulation or image daemon is involved.
+  x86-64. The supervisor and APK share the API 29 floor. The x86-64
+  Android build uses the same console components, compiled for the test
+  ABI, in a separate build directory. `android-x86.patch` selects modern
+  glibc interfaces such as `faccessat` instead of x86-only legacy calls.
+  The Android Emulator is a test device, not part of Linoid.
 - `RootImage` extracts a private staging tree from the APK, creates links
   last and atomically publishes the root. The image preserves RPM metadata,
   binaries and layout, not multiple owners, xattrs, setuid or exact modes.
@@ -85,7 +89,9 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
 - `MainActivity` owns a drawer, section history and directory navigation.
   `Dashboard`, `Management`, `FilesPane` and `TerminalPane` render independent
   views; `Ui` holds shared styles. `CoreService` is a private `specialUse`
-  foreground service. Opening Core requests startup unless automatic start
+  foreground service (special-use permission checked on API 34+).
+  AndroidX handles IME and bar insets. API 29-32 use `onBackPressed`;
+  API 33+ register a predictive Back callback. Opening Core requests startup unless automatic start
   is disabled or Stop has paused it. Closing the activity
   unbinds but does not stop a started service. Shell exit, failure or stop
   ends foreground mode. A persisted active marker detects interruptions;
@@ -101,15 +107,19 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   Fedora executables with a cross-built GNU loader and libc, not the host
   Bionic ABI. `core/fedora/build-libc` pins the source and cross compiler;
   `android-threads.patch` selects glibc's no-robust-list support and omits
-  registration at process start and fork. It uses the legacy glibc access
-  checks instead of `faccessat2`. Process-shared robust mutexes
+  registration at process start and fork. It uses glibc's existing `clone`
+  and access implementations instead of probing `clone3` or `faccessat2`
+  on older Android kernels. On API 29-34 or without an API snapshot,
+  `statx` uses glibc's `fstatat` fallback and reports only basic metadata.
+  This conservative cutoff is not a kernel version test. Process-shared robust mutexes
   are unsupported. The compatibility build uses standard termios, and
   ncurses without optional filesystem credential changes. `console.bash`
   maps selected file operands and exposes RPM queries against the extracted
   tree. `paths.c` translates common libc file operations for the console
   shell and compatible dynamic programs, including many Bash redirects.
   `exec.c` uses the same translation and the packaged loader for common
-  exec/spawn functions and shebangs. Android device, procfs and sysfs paths remain native. DNF and the RPM
+  exec/spawn functions and shebangs. Android device, procfs and sysfs paths
+  remain native. DNF and the RPM
   helpers use explicit package paths instead. Calls inside libc, direct
   syscalls, absolute symlinks and unhandled operations are not virtualized.
   This is compatibility, not isolation. The isolated Fedora image is unchanged.
@@ -153,7 +163,8 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   protects rotation after an interrupted write or at 16 MiB, retaining
   one previous file. This does not provide the host bus or journald socket.
 - `TerminalPane` loads checksum-pinned xterm.js assets (`core/terminal`)
-  into a network-blocked WebView. An origin-scoped message port carries
+  into a network-blocked WebView. A pinned build-time esbuild lowers
+  syntax to Chromium 74 for Android 10. An origin-scoped message port carries
   keystrokes, dimensions and output; never evaluate shell output as script.
   The PTY outlives the view, which redraws from bounded output on return.
   Changes to terminal font size and extra keys refit xterm and resize the
@@ -171,6 +182,9 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   and Settings. All profiles and native console programs share Core's UID,
   including any special all-files grant. The app never grants itself access.
 - `AndroidStorage` refreshes the Android volume registry on Core's worker.
+  API 29 watches media broadcasts and uses only app directories and document
+  grants. API 30+ supplies volume callbacks, volume roots and optional
+  all-files access. There is no legacy external storage opt-out.
   Console paths under `/mnt/android` are links to Android-provided locations,
   not bind mounts. `FilesPane` uses the framework's current directory for a
   recognized volume, not a guest-supplied symlink target. Other links are

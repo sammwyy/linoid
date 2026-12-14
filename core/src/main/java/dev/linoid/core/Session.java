@@ -4,6 +4,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -15,7 +16,7 @@ final class Session {
     private long offset;
     private final Map<Integer, String> jobs = new LinkedHashMap<>();
     record Task(String name, long rssKiB) {}
-    private volatile Map<Integer, Task> processes = Map.of();
+    private volatile Map<Integer, Task> processes = Collections.emptyMap();
     volatile boolean ready;
     volatile int shell;
     volatile Runnable listener;
@@ -71,7 +72,7 @@ final class Session {
         return new Chunk(offset, terminal.substring(terminal.length() - length));
     }
     synchronized String log() { return events.toString(); }
-    synchronized Map<Integer, String> jobs() { return Map.copyOf(jobs); }
+    synchronized Map<Integer, String> jobs() { return Collections.unmodifiableMap(new LinkedHashMap<>(jobs)); }
     Map<Integer, Task> processes() { return processes; }
 
     void readOutput() {
@@ -101,12 +102,12 @@ final class Session {
             while ((line = reader.readLine()) != null) {
                 String[] fields = line.split(" ", 3);
                 switch (fields[0]) {
-                    case "BEGIN" -> listing.clear();
+                    case "BEGIN" -> listing = new LinkedHashMap<>();
                     case "PID" -> {
                         String[] stats = fields[2].split(" ", 2);
                         listing.put(Integer.parseInt(fields[1]), new Task(stats[1], Long.parseLong(stats[0])));
                     }
-                    case "END" -> processes = Map.copyOf(listing);
+                    case "END" -> processes = Collections.unmodifiableMap(listing);
                     default -> {
                         synchronized (this) {
                             event(line);

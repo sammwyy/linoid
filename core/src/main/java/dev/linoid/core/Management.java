@@ -10,6 +10,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +84,7 @@ final class Management {
             boolean lastSort;
             @Override public void run() {
                 Session session = core.session;
-                var listing = core.running() ? session.processes() : Map.<Integer, Session.Task>of();
+                Map<Integer, Session.Task> listing = core.running() ? session.processes() : Collections.emptyMap();
                 if (listing.equals(previous) && lastSort == byMemory) return;
                 previous = listing;
                 lastSort = byMemory;
@@ -173,9 +174,9 @@ final class Management {
         LinearLayout running = ui.column();
         body.addView(running);
         app.refresh = new Runnable() {
-            Map<Integer, String> previous = Map.of();
+            Map<Integer, String> previous = Collections.emptyMap();
             @Override public void run() {
-                Map<Integer, String> jobs = core.running() ? session.jobs() : Map.of();
+                Map<Integer, String> jobs = core.running() ? session.jobs() : Collections.emptyMap();
                 if (jobs.equals(previous)) return;
                 previous = jobs;
                 running.removeAllViews();

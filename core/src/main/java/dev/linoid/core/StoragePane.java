@@ -3,6 +3,7 @@ package dev.linoid.core;
 import static dev.linoid.core.Ui.*;
 
 import android.net.Uri;
+import android.os.Build;
 import android.provider.DocumentsContract;
 import android.text.format.Formatter;
 import android.widget.LinearLayout;
@@ -75,9 +76,11 @@ final class StoragePane {
                 ui.item(body, Icon.FILES, "Shared volume", "/" + path, () -> open(path));
             }
         }
-        ui.item(body, Icon.BRIDGE, "Android access", "Manage all files access and notifications",
+        ui.item(body, Icon.BRIDGE, "Android access", Build.VERSION.SDK_INT >= 30
+                        ? "Manage all files access and notifications" : "Manage notifications",
                 () -> app.navigate(MainActivity.Page.ACCESS));
-        ui.text(body, "Android removes Linoid's app folders on uninstall. Shared volumes require all files access.", 14, SUB, false);
+        ui.text(body, "Android removes Linoid's app folders on uninstall. " + (Build.VERSION.SDK_INT >= 30
+                ? "Shared volumes require all files access." : "Use the picker for files outside these folders."), 14, SUB, false);
         ui.title(body, "FILE TRANSFER");
         LinearLayout card = ui.card(body);
         ui.text(card, "Import a copy from Android", 17, INK, true);

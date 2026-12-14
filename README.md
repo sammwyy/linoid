@@ -5,9 +5,11 @@ ARM64 userspace on the device's Linux kernel, without a virtual machine,
 instruction translation or a second kernel. Android and Linux tools should
 work with the same files and Android services wherever the OS permits.
 
-**Core** is the runtime and its Android administration app. The first target
-is Android 15 (API 35) on ARM64. This is a source build, not a released
-distribution. Device compatibility is not established by CPU architecture alone.
+**Core** is the runtime and its Android administration app. The standard
+APK requires Android 10 (API 29) or newer with a **64-bit ARM64 OS**
+(`arm64-v8a`), not just a 64-bit processor. It targets API 35. These are
+installation requirements, not a guarantee that the kernel will run Fedora.
+See [validation](docs/validation.md) for actual device and emulator results.
 
 ## Using Core
 
@@ -64,6 +66,8 @@ No active shell, command or service migrates between modes.
 Core checks the foreground service permissions granted at installation.
 Internet is a normal Android permission used for repositories and network
 tools. Notifications are optional, including for starting a session.
+Android 10-12 use the system notification settings; Android 13+ can
+prompt for runtime notification permission.
 Revisit **Settings > Android access** or **Android bridge > Android access**
 to manage notifications and storage. Denying optional requests does not
 disable the terminal or offline setup.
@@ -77,7 +81,8 @@ disable the terminal or offline setup.
   files, even while Bash is stopped. **Import file** creates a separate
   copy here, **Save folder** remembers a picker location, and **Export**
   in a file preview saves a copy to a destination you choose.
-- **All files access** is optional special access controlled by Android.
+- **All files access** is optional special access on Android 11+.
+  On Android 10 use the app folders and document picker described above.
   If granted, the native console can use `/mnt/android/storage` for the
   primary shared volume and `/mnt/android/storage-<UUID>` for supported
   secondary volumes. `$LINOID_ANDROID_STORAGE` is set at launch when
@@ -192,7 +197,7 @@ and `ANDROID_NDK_HOME` to the NDK directory (default:
 including GCC, G++, make, gawk, bison, patch, tar, bsdtar, xz, coreutils,
 curl and gettext.
 The first build fetches digest-pinned Fedora Minimal 44, GNU libc 2.43,
-ncurses 6.6, systemd and systemd-shared 259.5 RPMs, xterm.js and Bootlin's
+ncurses 6.6, systemd and systemd-shared 259.5 RPMs, xterm.js, esbuild and Bootlin's
 ARM64 cross compiler. Allow several minutes for compilation.
 Subsequent builds reuse the local cache.
 
@@ -207,6 +212,9 @@ lives in `core/`; see [Architecture](ARCHITECTURE.md) for component boundaries.
 Enable Android debugging and authorize the computer. Set `ANDROID_SERIAL`
 if more than one ADB transport is connected. `tools/device install` builds,
 installs and opens Core without needing Android root.
+On an x86-64 Android emulator it selects `-Px86Test` and writes a separate
+test APK under `core/build/x86Test/outputs/apk/debug/`. This runs x86-64
+Fedora, not an emulated copy of the ARM64 payload.
 
 ## Runtime requirements
 

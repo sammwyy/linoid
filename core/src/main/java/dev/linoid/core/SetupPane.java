@@ -7,7 +7,6 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -119,7 +118,7 @@ final class SetupPane {
     private void submit() {
         try {
             Profile profile = new Profile(app.draft);
-            app.getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+            app.hideKeyboard();
             if (!app.accessStep) {
                 app.accessStep = true;
                 app.render();

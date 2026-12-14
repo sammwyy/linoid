@@ -7,18 +7,20 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.view.Gravity;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
 
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 
 import java.util.ArrayDeque;
@@ -104,11 +106,12 @@ public final class MainActivity extends Activity {
         if (stack.isEmpty()) stack.push(Page.OVERVIEW);
         inset = ui.column();
         inset.setBackgroundColor(PAPER);
-        inset.setOnApplyWindowInsetsListener((view, insets) -> {
-            var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()
-                    | WindowInsets.Type.displayCutout());
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        ViewCompat.setOnApplyWindowInsetsListener(inset, (view, insets) -> {
+            var bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
+                    | WindowInsetsCompat.Type.displayCutout());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return WindowInsets.CONSUMED;
+            return WindowInsetsCompat.CONSUMED;
         });
         drawer = new DrawerLayout(this);
         drawer.setScrimColor(0x66061727);
@@ -123,14 +126,20 @@ public final class MainActivity extends Activity {
         inset.addView(drawer, -1, -1);
         setContentView(inset);
         appearance(false);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        }
     }
 
     private void appearance(boolean dark) {
         inset.setBackgroundColor(dark ? NIGHT : PAPER);
-        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : mask, mask);
+        var controller = WindowCompat.getInsetsController(getWindow(), inset);
+        controller.setAppearanceLightStatusBars(!dark);
+        controller.setAppearanceLightNavigationBars(!dark);
+    }
+
+    void hideKeyboard() {
+        WindowCompat.getInsetsController(getWindow(), inset).hide(WindowInsetsCompat.Type.ime());
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -302,7 +311,7 @@ public final class MainActivity extends Activity {
         LinearLayout header = ui.row();
         ui.pad(header, 6, shell ? 0 : 4);
         ui.tool(header, Icon.MENU, "Menu", ink, () -> {
-            getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+            hideKeyboard();
             drawer.openDrawer(drawerView);
         });
         ui.space(header, 4);

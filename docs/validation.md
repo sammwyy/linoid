@@ -1,6 +1,94 @@
 # Runtime validation
 
-## Physical target
+## Android compatibility
+
+API 29 is the installation floor for both the APK and NDK supervisor.
+`targetSdk` and `compileSdk` remain 35. A 32-bit Android userspace on an
+ARM64 chip is insufficient. Check `ro.product.cpu.abilist64`, not just
+`uname -m`. API level alone does not determine kernel isolation, permitted
+system calls, SELinux behavior, or which Fedora packages will work.
+
+### Android 10 results
+
+Tested AOSP API 29 x86-64 revision 8 (QSR1.210820.001), kernel
+`4.14.175-g6f3fc9538452`, SELinux enforcing, WebView 74.0.3729.185 and
+Android Emulator 37.3.10 with KVM. The older local 36.1.9 emulator crashed
+before booting this image. The test APK contains Fedora 44 x86-64; this
+does **not** validate an Android 10 ARM64 phone. No policy changes, root
+or optional grants were needed.
+
+- Onboarding showed the app-folder and picker option instead of all-files
+  access. Notification management opened Android settings. Missing
+  namespaces blocked strict startup; Automatic started the native console.
+- The stock WebView lacked optional chaining and `replaceChildren`, and
+  GPU text rasterization dropped rows. After compatibility fixes, the
+  terminal displayed `uname -m` = `x86_64`, `LINOID_ANDROID_API` = `29`,
+  `sudo -n id -u` = `10116` and Fedora 44 in `/etc/os-release`.
+- The original x86-64 loader used `access`, and `ls`, RPM and DNF used
+  `statx`; the Android 10 app policy terminated these calls with SIGSYS.
+  After selecting glibc's existing alternatives, `ls /home` listed the
+  profiles, `rpm -q bash` returned `bash-5.3.9-3.fc44.x86_64`, `dnf
+  --version` reported 5.4.9.0 and `dnf check` exited 0. Downloading and
+  installing new packages on API 29 remains untested.
+- `sudo systemctl start apitest.service` launched `/usr/bin/echo`.
+  `journalctl -u apitest.service -o cat` showed the test message and exit
+  status 0. `journalctl --verify` passed. The test unit was removed.
+- `SharedDocumentsTest` passed under the application UID. The foreground
+  smoke test covered filesystem search, Back, drawer navigation, PTY
+  child visibility, reconnect and persistent Stop. Removable storage,
+  external editor grants and manufacturer background limits need hardware
+  validation.
+
+### Android 16 regression check
+
+The same x86-64 test build passed `tools/check-device --setup` and
+`SharedDocumentsTest` on a fresh Google Play API 36 emulator (revision 7,
+WebView 133, `6.6.66-android15-8-gb66429556fb8-ab13070261`, SELinux enforcing).
+It ran in native console mode without optional grants. This is not a
+retest of the physical Xiaomi. Android 11-15 remain untested.
+
+### Repeat on an emulator
+
+Use a separate AOSP Android 10 x86-64 virtual device, not a personal
+phone or an AVD with an active session. With Android SDK command-line
+tools and hardware virtualization available:
+
+```sh
+sdkmanager 'system-images;android-29;default;x86_64' 'emulator'
+avdmanager create avd -n Linoid29 -k 'system-images;android-29;default;x86_64'
+emulator -avd Linoid29 -port 5582 -no-snapshot -gpu software
+```
+
+Once the launcher appears, in another terminal:
+
+```sh
+export ANDROID_SERIAL=emulator-5582
+tools/device status
+tools/device install
+tools/check-device --setup
+```
+
+`--setup` is only for a fresh emulator with the profile form visible.
+It provisions `linoidtest` without optional grants. On subsequent runs
+start from Overview with Automatic selected and the runtime stopped,
+and use `tools/check-device` without arguments. The check interacts
+with the foreground UI, starts a temporary shell job and ends with Stop.
+For the provider test below use `--project-cache-dir .gradle/x86Test -Px86Test`
+to keep Gradle's output history separate and replace `core/build/`
+with `core/build/x86Test/` in the test APK path.
+
+### Repeat on ARM64
+
+Use `adb devices -l`, select the intended serial with `ANDROID_SERIAL`
+and run `tools/device status`. On a phone with `arm64-v8a` in the ABI
+list, run `tools/device install` when no Linoid work is active. Complete
+setup on the phone and inspect the mode. In Terminal check `uname -m`,
+`printenv LINOID_ANDROID_API`, `sudo -n id -u`, `rpm -q bash` and
+`dnf --version`. On Android 10 check that Android access opens notification
+settings, does not request all-files access and allows offline startup.
+Stop the session before running the UI smoke test or instrumentation.
+
+## Physical target (earlier ARM64 build)
 
 The available 25078RA3EL reports Android **16**, API 36, `arm64-v8a`,
 4096-byte pages, SELinux enforcing and `6.6.118-android15-8-ge56cf6b09cca-ab15511674-4k`.

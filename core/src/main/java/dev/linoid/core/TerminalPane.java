@@ -7,7 +7,6 @@ import android.net.Uri;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
@@ -20,6 +19,9 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -65,6 +67,11 @@ final class TerminalPane {
             }
         };
         web.setBackgroundColor(NIGHT);
+        // Android 10's original Chromium renderer can drop rows during GPU font rasterization.
+        var provider = WebView.getCurrentWebViewPackage();
+        if (provider != null && provider.versionName != null && provider.versionName.startsWith("74.")) {
+            web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        }
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
@@ -125,9 +132,9 @@ final class TerminalPane {
     }
 
     void toggleKeyboard() {
-        var insets = web.getRootWindowInsets();
-        if (insets != null && insets.isVisible(WindowInsets.Type.ime())) {
-            app.getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+        var insets = ViewCompat.getRootWindowInsets(web);
+        if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
+            app.hideKeyboard();
         } else showKeyboard();
     }
 
@@ -274,7 +281,7 @@ final class TerminalPane {
         if (session != null) session.listener = null;
         if (port != null) port.close();
         web.removeCallbacks(flush);
-        app.getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+        app.hideKeyboard();
         ((LinearLayout) web.getParent()).removeView(web);
         web.destroy();
     }

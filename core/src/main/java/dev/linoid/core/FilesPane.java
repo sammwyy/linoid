@@ -8,7 +8,6 @@ import android.text.TextWatcher;
 import android.text.format.Formatter;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
@@ -19,6 +18,7 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -32,7 +32,7 @@ final class FilesPane {
     private final EditText query;
     private final ListView list;
     private final Adapter adapter = new Adapter();
-    private List<GuestFiles.Entry> items = List.of();
+    private List<GuestFiles.Entry> items = Collections.emptyList();
     private boolean waiting;
     private int request;
 
@@ -60,7 +60,7 @@ final class FilesPane {
         query.setSingleLine();
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         query.setOnEditorActionListener((v, id, event) -> {
-            app.getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+            app.hideKeyboard();
             return true;
         });
         ui.pad(query, 13, 10);
@@ -97,7 +97,7 @@ final class FilesPane {
         } else {
             query.clearFocus();
             query.setText("");
-            app.getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+            app.hideKeyboard();
         }
     }
 
@@ -142,7 +142,7 @@ final class FilesPane {
         }
         var scroll = (HorizontalScrollView) crumbs.getParent();
         scroll.post(() -> scroll.fullScroll(View.FOCUS_RIGHT));
-        items = List.of();
+        items = Collections.emptyList();
         filter();
         waiting = !app.core.fedora.installed();
         if (waiting) {
@@ -241,7 +241,7 @@ final class FilesPane {
     }
 
     private final class Adapter extends BaseAdapter {
-        List<GuestFiles.Entry> visible = List.of();
+        List<GuestFiles.Entry> visible = Collections.emptyList();
         @Override public int getCount() { return visible.size(); }
         @Override public GuestFiles.Entry getItem(int position) { return visible.get(position); }
         @Override public long getItemId(int position) { return position; }

@@ -4,14 +4,25 @@ cd "$(dirname "$0")/.."
 app=dev.linoid.core
 case "${1:-status}" in
     install)
-        ./gradlew :core:assembleDebug
-        adb install -r core/build/outputs/apk/debug/core-debug.apk
+        api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+        abi=$(adb shell getprop ro.product.cpu.abilist64 | tr -d '\r')
+        if [[ ! $api =~ ^[0-9]+$ || $api -lt 29 ]]; then
+            echo "Linoid requires Android 10 (API 29) or newer." >&2
+            exit 1
+        fi
+        case "${abi%%,*}" in
+            arm64-v8a) output=core/build; options=() ;;
+            x86_64) output=core/build/x86Test; options=(--project-cache-dir .gradle/x86Test -Px86Test) ;;
+            *) echo "Unsupported Android ABI. A 64-bit ARM64 OS or x86_64 test image is required." >&2; exit 1 ;;
+        esac
+        ./gradlew "${options[@]}" :core:assembleDebug
+        adb install -r "$output/outputs/apk/debug/core-debug.apk"
         adb shell am start -W -n "$app/.MainActivity"
         ;;
     open) adb shell am start -W -n "$app/.MainActivity" ;;
     logs) adb logcat -s Linoid:I AndroidRuntime:E ;;
     status)
-        adb shell 'getprop ro.build.version.release; getprop ro.product.cpu.abi; uname -r; getenforce'
+        adb shell 'getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.product.cpu.abilist; uname -r; getenforce'
         adb shell "ps -A | grep -E 'dev.linoid.core|libsupervisor|lib(compat-)?loader' || true"
         ;;
     *) echo "Usage: tools/device [install|open|status|logs]" >&2; exit 2 ;;

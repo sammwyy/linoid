@@ -6,9 +6,12 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- API 29-32 dispatch Back through Activity.onBackPressed instead. -->
     <application
         android:allowBackup="false"
+        android:fullBackupContent="false"
         android:enableOnBackInvokedCallback="true"
+        tools:ignore="UnusedAttribute"
         android:dataExtractionRules="@xml/backup"
         android:icon="@drawable/mark"
         android:label="Linoid Core"

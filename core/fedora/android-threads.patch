@@ -53,3 +53,30 @@
 +  /* Use glibc's legacy access checks on Android app kernels.  */
 @@ -74,1 +69,0 @@
 -#endif /* !__ASSUME_FACCESSAT2 */
+--- a/sysdeps/unix/sysv/linux/clone-internal.c
++++ b/sysdeps/unix/sysv/linux/clone-internal.c
+@@ -71,1 +71,4 @@
++/* Android 10 predates clone3. Use glibc's clone implementation without
++   probing a syscall that may terminate the process instead of returning ENOSYS.  */
++#undef HAVE_CLONE3_WRAPPER
+ int
+--- a/sysdeps/unix/sysv/linux/spawni.c
++++ b/sysdeps/unix/sysv/linux/spawni.c
+@@ -29,1 +29,4 @@
+ #include <clone_internal.h>
++
++/* posix_spawn also calls clone3 directly, outside __clone_internal.  */
++#undef HAVE_CLONE3_WRAPPER
+--- a/sysdeps/unix/sysv/linux/statx.c
++++ b/sysdeps/unix/sysv/linux/statx.c
+@@ -19,1 +19,2 @@
+ #include <errno.h>
++#include <stdlib.h>
+@@ -28,1 +29,7 @@
++  /* Older Android app processes cannot probe statx. Use glibc's own
++     fstatat implementation and report only the fields it supplies.  */
++  const char *api = getenv ("LINOID_ANDROID_API");
++  if (api == NULL || atoi (api) < 35)
++    return statx_generic (fd, path, flags, mask, buf);
++
+   int ret = INLINE_SYSCALL_CALL (statx, fd, path, flags, mask, buf);

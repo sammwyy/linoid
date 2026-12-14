@@ -31,7 +31,7 @@ public class SharedDocumentsTest extends InstrumentationTestCase {
             assertEquals("Android", new String(Files.readAllBytes(output), StandardCharsets.UTF_8));
             Files.write(output, "Fedora".getBytes(StandardCharsets.UTF_8));
             try (var stream = resolver.openInputStream(uri)) {
-                assertEquals("Fedora", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+                assertEquals("Fedora", RootImage.readText(stream));
             }
             Files.createSymbolicLink(link, output.getFileName());
             try {

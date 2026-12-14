@@ -1,6 +1,7 @@
 package dev.linoid.core;
 
 import android.content.Context;
+import android.os.Build;
 import android.os.Environment;
 import android.os.StatFs;
 import android.os.storage.StorageManager;
@@ -14,6 +15,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 final class AndroidStorage {
@@ -27,7 +29,7 @@ final class AndroidStorage {
     private final Context context;
     private final Path root;
     final StorageManager manager;
-    volatile List<Volume> volumes = List.of();
+    volatile List<Volume> volumes = Collections.emptyList();
     volatile String error;
     volatile boolean direct;
     volatile int revision;
@@ -103,7 +105,7 @@ final class AndroidStorage {
                     }
                 }
                 long free = 0, total = 0;
-                File dir = volume.getDirectory();
+                File dir = Build.VERSION.SDK_INT >= 30 ? volume.getDirectory() : path == null ? null : path.toFile();
                 if (dir != null) {
                     try {
                         var stats = new StatFs(dir.getPath());
@@ -114,7 +116,8 @@ final class AndroidStorage {
                     }
                 }
                 Path shared = null;
-                if (direct && name != null && dir != null && Environment.isExternalStorageManager(dir) && dir.canRead()) {
+                if (Build.VERSION.SDK_INT >= 30 && direct && name != null && dir != null
+                        && Environment.isExternalStorageManager(dir) && dir.canRead()) {
                     String alias = volume.isPrimary() ? "storage" : "storage-" + name;
                     if (link(alias, dir)) shared = dir.toPath();
                     else error = "Path already in use: /" + BASE + "/" + alias;
@@ -124,7 +127,7 @@ final class AndroidStorage {
         } catch (IOException | ErrnoException | RuntimeException failure) {
             error = "Storage unavailable: " + failure.getMessage();
         }
-        volumes = List.copyOf(found);
+        volumes = Collections.unmodifiableList(found);
         revision++;
     }
 }

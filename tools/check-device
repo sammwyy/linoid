@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Foreground smoke test on an unlocked device with an idle Core installation."""
 
+import argparse
 import re
 import subprocess
 import time
@@ -29,20 +30,26 @@ def screen():
     return [node for node in root.iter("node") if node.get("package") == APP]
 
 
-def wait(text):
-    for _ in range(6):
+def wait(text, timeout=20, exact=False):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         nodes = screen()
         for node in nodes:
-            if text in node.get("text", "") or text == node.get("content-desc"):
+            label = node.get("text", "")
+            if (text == label if exact else text in label) or text == node.get("content-desc"):
                 return node
-        if any("SIGSYS" in n.get("text", "") or "Startup failed" in n.get("text", "") for n in nodes):
-            raise RuntimeError("Startup failed; inspect Logs")
+        for node in nodes:
+            label = node.get("text", "")
+            if label.startswith(("Host rejected", "Startup failed", "Launch failed", "Failed:")):
+                raise RuntimeError(label)
+        if not nodes:
+            time.sleep(0.5)
     raise RuntimeError("Missing UI text: " + text)
 
 
 def tap(text):
-    node = wait(text)
-    if text not in (node.get("text"), node.get("content-desc")) or node.get("enabled") != "true":
+    node = wait(text, exact=True)
+    if node.get("enabled") != "true":
         raise RuntimeError("Unexpected or disabled control: " + text)
     x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
     foreground()
@@ -59,6 +66,29 @@ def back():
 def open_app():
     adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
 
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--setup", action="store_true",
+                    help="Provision a fresh Android emulator with the linoidtest profile first")
+args = parser.parse_args()
+if args.setup:
+    if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
+        raise RuntimeError("Use --setup only on a fresh emulator")
+    wait("Set up Fedora")
+    tap("e.g. sam")
+    adb("shell", "input", "text", "linoidtest")
+    wait("/home/linoidtest")
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        back()
+    tap("Continue")
+    wait("Android access")
+    if not any(n.get("text") == "Set up and start" for n in screen()):
+        adb("shell", "input", "swipe", "300", "700", "300", "200", "350")
+    tap("Set up and start")
+    wait("Overview", timeout=180)
+    wait("Running")
+    tap("Stop")
+    wait("Stopped")
 
 wait("Overview")
 if not any(n.get("text") == "Start" for n in screen()):

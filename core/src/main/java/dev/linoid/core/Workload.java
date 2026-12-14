@@ -22,7 +22,7 @@ record Workload(String name, String executable) {
         }
         String name = entry.getOrDefault("Name", "");
         String command = entry.getOrDefault("Exec", "");
-        if (!"Application".equals(entry.get("Type")) || name.isBlank()
+        if (!"Application".equals(entry.get("Type")) || name.codePoints().allMatch(Character::isWhitespace)
                 || Boolean.parseBoolean(entry.get("Hidden")) || Boolean.parseBoolean(entry.get("NoDisplay"))
                 || Boolean.parseBoolean(entry.get("Terminal"))) return null;
         // Only accept single executables. Never evaluate desktop entries as shell input.

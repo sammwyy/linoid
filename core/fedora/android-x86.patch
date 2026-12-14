@@ -1,0 +1,30 @@
+--- a/sysdeps/unix/sysv/linux/x86_64/64/arch-syscall.h
++++ b/sysdeps/unix/sysv/linux/x86_64/64/arch-syscall.h
+@@ -383,1 +383,22 @@
+ #define __NR_writev 20
++
++/* Use glibc's *at, dup3, ppoll and other modern Linux implementations
++   on the test emulator, as on Android's AArch64 ABI.  */
++#undef __NR_access
++#undef __NR_alarm
++#undef __NR_chmod
++#undef __NR_chown
++#undef __NR_dup2
++#undef __NR_epoll_create
++#undef __NR_epoll_wait
++#undef __NR_getpgrp
++#undef __NR_lchown
++#undef __NR_link
++#undef __NR_mkdir
++#undef __NR_mknod
++#undef __NR_poll
++#undef __NR_readlink
++#undef __NR_rename
++#undef __NR_rmdir
++#undef __NR_symlink
++#undef __NR_unlink
+--- a/sysdeps/unix/sysv/linux/x86_64/kernel-features.h
++++ b/sysdeps/unix/sysv/linux/x86_64/kernel-features.h
+@@ -26,1 +26,2 @@
+ #include_next <kernel-features.h>
++#undef __ASSUME_ACCEPT_SYSCALL
