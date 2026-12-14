@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Use the production Fedora clients, manager, PTY and supervisor, never the host user bus."""
+
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+
+
+repo = Path(__file__).resolve().parents[1]
+base = repo / ".cache/host"
+arch = platform.machine()
+abi = "arm64-v8a" if arch == "aarch64" else arch
+payload = base / "lib" / abi
+src = repo / "core/src"
+fedora = repo / "core/fedora"
+clients = base / "systemd/lib" / abi
+subprocess.run(["python3", repo / "core/systemd/build.py", arch, "g++", clients], check=True)
+subprocess.run(["python3", fedora / "package.py", "arm64" if arch == "aarch64" else "amd64", base], check=True)
+
+
+def check(command, expected, code=0):
+    result = subprocess.run([loader, "--library-path", libraries, "--preload", paths, "--argv0", "bash",
+                             payload / "libbash.so", "--noprofile", "-c", command],
+                            env=env, cwd=home, text=True, capture_output=True, timeout=6)
+    print(command, result.stdout, result.stderr, sep="\n", flush=True)
+    assert result.returncode == code and expected in result.stdout, result.returncode
+
+
+with tempfile.TemporaryDirectory(dir=base) as tmp:
+    work = Path(tmp)
+    root = work / "root"
+    home = root / "home/test"
+    units = home / ".config/systemd/user"
+    journal = home / ".local/state/linoid"
+    paths = work / "paths.so"
+    supervisor = work / "supervisor"
+    subprocess.run(["cc", "-std=c17", "-O2", src / "main/c/supervisor.c", "-o", supervisor], check=True)
+    subprocess.run(["cc", "-std=c17", "-O2", "-shared", "-fPIC", fedora / "paths.c", fedora / "exec.c",
+                    "-o", paths, "-ldl"], check=True)
+    subprocess.run(["javac", "-d", work, src / "main/java/dev/linoid/core/RootImage.java",
+                    src / "testHost/Extract.java"], check=True)
+    subprocess.run(["java", "-cp", work, "dev.linoid.core.Extract", base / "assets/fedora.zip", root], check=True)
+    (root / "etc/machine-id").write_text(uuid.uuid4().hex + "\n")
+    for folder in [units, journal, work / "bin", work / "systemd"]:
+        folder.mkdir(parents=True)
+    (work / "systemctl").symlink_to(clients / "libsystemctl.so")
+    shutil.copyfile(repo / "core/systemd/systemctl", work / "bin/systemctl")
+    (work / "bin/systemctl").chmod(0o755)
+    for name in ("journalctl", "systemd-notify"):
+        (work / "bin" / name).symlink_to(clients / f"lib{name}.so")
+    for shared in clients.glob("libsystemd-shared*.so"):
+        (work / shared.name).symlink_to(shared)
+    loader = payload / "libloader.so"
+    libraries = f"{work}:{root}/usr/lib64"
+    for lib in (base / "assets/libraries").read_text().split():
+        (work / lib).symlink_to(payload / f"lib{lib}.so")
+    rc = base / "assets/console.rc"
+    env = dict(LANG="C", HOME=home, PATH=f"{work}/bin:{root}/usr/bin", LINOID_ROOT=root, LIBS=work,
+               PAYLOAD=payload, LINOID_PATHS=paths, LOADER=loader, LINOID_MANAGER=clients / "libuser-manager.so",
+               CONSOLE_RC=rc, BASH_ENV=rc, LINOID_LIBRARIES=libraries, XDG_RUNTIME_DIR=work,
+               LINOID_JOURNAL=journal, SYSTEMD_OFFLINE="0", SYSTEMD_PAGER="cat", TERM="dumb")
+    (units / "demo.service").write_text("""[Unit]
+Description=Demo worker
+[Service]
+Environment="GREETING=from Linoid"
+ExecStart=/bin/bash -c 'printenv GREETING; exec sleep 30'
+[Install]
+WantedBy=default.target
+""")
+    (units / "broken.service").write_text("[Service]\nExecStart=/bin/false\n")
+    (units / "unsupported.service").write_text("[Service]\nUser=root\nExecStart=/bin/true\n")
+    (units / "notify.service").write_text("[Service]\nType=notify\nExecStart=/home/test/notify\n")
+    (units / "recovery.service").write_text("""[Service]
+Restart=on-failure
+RestartSec=1
+ExecStart=/bin/bash -c 'if [[ -e retry ]]; then exec sleep 30; fi; touch retry; exit 5'
+""")
+    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", src / "testHost/notify.c",
+                    "-o", home / "notify"], check=True)
+    (units / "default.target.wants").mkdir()
+    (units / "default.target.wants/demo.service").symlink_to("../demo.service")
+    with subprocess.Popen([supervisor, "console"], env=env, cwd=home, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        try:
+            for _ in range(100):
+                if (work / "systemd/private").exists():
+                    break
+                time.sleep(.02)
+            check("systemctl --user list-units --all --no-legend", "demo.service")
+            check("for i in {1..30}; do systemctl is-active demo && exit; sleep .1; done; exit 1", "active")
+            check("systemctl stop demo", "")
+            check("systemctl start demo", "")
+            check("systemctl is-active demo", "active")
+            check("systemctl status demo", "Demo worker")
+            check("journalctl -u demo.service -o cat", "from Linoid")
+            check("systemctl restart demo", "")
+            check("systemctl stop demo", "")
+            check("systemctl is-active demo", "inactive", 3)
+            check("systemctl --user enable --now demo", "")
+            check("systemctl is-enabled demo", "enabled")
+            check("systemctl disable --now demo", "")
+            assert not (units / "default.target.wants/demo.service").is_symlink()
+            check("systemctl start broken", "", 1)
+            check("systemctl is-failed broken", "failed")
+            check("systemctl start unsupported", "", 1)
+            check("systemctl start notify", "")
+            check("systemctl is-active notify", "active")
+            check("systemctl start recovery", "", 1)
+            time.sleep(1.8)
+            check("systemctl is-active recovery", "active")
+            check("systemctl daemon-reload", "")
+            check("systemctl start demo", "")
+        finally:
+            proc.stdin.write(b"Q\n")
+            proc.stdin.flush()
+            proc.wait(timeout=4)
+    check("journalctl -u demo.service -o cat", "from Linoid")
+    check("journalctl --verify", "")
+    for pid in (home / "test-pids").read_text().split():
+        assert not Path(f"/proc/{pid}").exists(), "service survived supervisor shutdown"
+    # Simulate the on-disk ONLINE state left by an interrupted APK update.
+    with (journal / "user.journal").open("r+b") as data:
+        data.seek(16)
+        data.write(b"\x01")
+    for socket in ("private", "notify"):
+        (work / "systemd" / socket).unlink()
+    with subprocess.Popen([supervisor, "console"], env=env, cwd=home, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        try:
+            for _ in range(100):
+                if (work / "systemd/private").exists():
+                    break
+                time.sleep(.02)
+            check("systemctl start notify", "")
+            assert (journal / "previous.journal").exists()
+            check('journalctl --file="$LINOID_JOURNAL/user.journal" -u notify -o cat', "Ready")
+            check("journalctl -u demo.service -o cat", "from Linoid")
+        finally:
+            proc.stdin.write(b"Q\n")
+            proc.stdin.flush()
+            proc.wait(timeout=4)

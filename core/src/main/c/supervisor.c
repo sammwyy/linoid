@@ -22,6 +22,7 @@
 
 static bool isolated;
 static pid_t shell;
+static pid_t manager;
 static int master;
 
 static void fail(const char *step) {
@@ -115,7 +116,38 @@ static void launch(int input, const char *program) {
 }
 
 static bool owned(pid_t pid) {
-    return pid > 1 && pid != getpid() && (isolated || getsid(pid) == shell);
+    if (pid <= 1 || pid == getpid() || pid == manager) return false;
+    pid_t sid = getsid(pid);
+    return isolated || sid == shell || (manager > 0 && sid == manager);
+}
+
+static void start_manager(void) {
+    const char *binary = getenv("LINOID_MANAGER");
+    if (isolated || !binary) return;
+    pid_t parent = getpid();
+    manager = fork();
+    if (manager < 0) perror("fork user manager");
+    if (manager) return;
+    parent_death(parent);
+    int nullfd = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (setsid() < 0 || nullfd < 0 || dup2(nullfd, 0) < 0 || dup2(nullfd, 1) < 0 || dup2(nullfd, 2) < 0)
+        _exit(125);
+    execl(getenv("LOADER"), "ld.so", "--library-path", getenv("LINOID_LIBRARIES"), "--preload",
+          getenv("LINOID_PATHS"), "--argv0", "linoid-user-manager", binary, (char *)NULL);
+    _exit(126);
+}
+
+static void stop_manager(void) {
+    if (manager <= 0) return;
+    kill(manager, SIGTERM);
+    for (unsigned i = 0; i < 50; ++i) {
+        if (waitpid(manager, NULL, WNOHANG) == manager) {
+            manager = 0;
+            return;
+        }
+        usleep(20000);
+    }
+    kill(manager, SIGKILL);
 }
 
 static void processes(int sig) {
@@ -266,6 +298,7 @@ static int supervise(void) {
     int slave = open(path, O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (slave < 0) fail("open PTY slave");
     resize(24, 80);
+    start_manager();
     pid_t parent = getpid();
     shell = fork();
     if (shell < 0) fail("fork Bash");
@@ -286,7 +319,12 @@ static int supervise(void) {
         while ((exited = waitpid(-1, &status, WNOHANG)) > 0) {
             int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
             fprintf(stderr, "EXIT %d %d\n", exited, code);
+            if (exited == manager) {
+                fprintf(stderr, "User manager exited (%d)\n", code);
+                manager = 0;
+            }
             if (exited == shell) {
+                stop_manager();
                 if (!isolated) processes(SIGKILL);
                 while (copy_output()) {}
                 return code;
@@ -311,6 +349,7 @@ static int supervise(void) {
     }
 stop:
     close(master);
+    stop_manager();
     processes(SIGTERM);
     usleep(150000);
     processes(SIGKILL);

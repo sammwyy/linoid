@@ -32,4 +32,21 @@ public class ProfileTest {
         Files.createSymbolicLink(root.resolve("home/link"), root);
         assertThrows(IOException.class, () -> new Profile("link").prepare(root));
     }
+
+    @Test public void wheelEnrollmentPreservesMembersAndExplicitRemoval() throws IOException {
+        var root = files.newFolder("fedora").toPath();
+        var group = Files.createDirectory(root.resolve("etc")).resolve("group");
+        String original = "root:x:0:\nwheel:x:10:admin\nusers:x:100:\n";
+        Files.write(group, original.getBytes());
+        Profile sam = new Profile("sam");
+        sam.enrollWheel(root);
+        sam.enrollWheel(root);
+        assertEquals(original.replace("admin", "admin,sam"), new String(Files.readAllBytes(group)));
+        Files.write(group, original.getBytes());
+        sam.enrollWheel(root);
+        assertEquals(original, new String(Files.readAllBytes(group)));
+        var redirected = files.newFolder("redirected").toPath();
+        Files.createSymbolicLink(redirected.resolve("etc"), group.getParent());
+        assertThrows(IOException.class, () -> new Profile("other").enrollWheel(redirected));
+    }
 }

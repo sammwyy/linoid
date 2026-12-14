@@ -32,6 +32,8 @@ android {
         if (!hostTest) {
             jniLibs.srcDir layout.buildDirectory.dir("$payload/compat")
             jniLibs.srcDir layout.buildDirectory.dir("$payload/support")
+            jniLibs.srcDir layout.buildDirectory.dir("$payload/systemd/lib")
+            assets.srcDir layout.buildDirectory.dir("$payload/systemd/assets")
         }
     }
     packaging.jniLibs {
@@ -57,7 +59,7 @@ tasks.register('supervisor', Exec) {
 tasks.register('fedora', Exec) {
     def script = file('fedora/package.py')
     def output = layout.buildDirectory.dir("$payload/fedora").get().asFile
-    inputs.files script, file('fedora/console.bash'), file('fedora/packages.bash')
+    inputs.files script, file('fedora/console.bash'), file('fedora/packages.bash'), file('fedora/sudo')
     outputs.dir output
     commandLine 'python3', script, hostTest ? 'amd64' : 'arm64', output, hostTest ? 'stock' : 'android'
 }
@@ -93,9 +95,19 @@ def support = ['resolver': 'libnss_linoid.so.2', 'rpm-path': 'librpm-path.so', '
     }
 }
 
+tasks.register('userManager', Exec) {
+    dependsOn 'consoleLibc'
+    def output = layout.buildDirectory.dir("$payload/systemd").get().asFile
+    inputs.dir file('systemd')
+    inputs.file file('fedora/build-libc')
+    outputs.dir output
+    commandLine 'python3', file('systemd/build.py'), triple,
+            rootProject.file('.cache/bootlin/bin/aarch64-linux-g++'), new File(output, "lib/$abi")
+}
+
 tasks.named('preBuild') {
     dependsOn 'fedora', 'supervisor', 'terminalAssets'
-    if (!hostTest) dependsOn support
+    if (!hostTest) dependsOn support, 'userManager'
 }
 
 dependencies {

@@ -98,6 +98,21 @@ workflow was validated. On x86-64, `dnf install --assumeno` rejected
 `git-core` and a `nano` dependency for relative parent links, and `tmux`
 for RPM scriptlets. These checks did not install those packages.
 
+### User services and wheel
+
+On the ARM64 phone `sudo -n -l` reported the profile's `wheel` membership.
+`id -u` and `sudo -n id -u` both returned 10549; a command exiting 37
+preserved its status. `sudo -n rpm -q bash` and `sudo -n dnf --version`
+worked. The unmodified Fedora `systemctl` 259.5 client started, queried,
+restarted and stopped a user service. The original offline enable operation
+exited 159. The default-target adapter subsequently enabled and disabled
+a test unit with `--now`. Services displayed it running and Restart changed
+its PID. After an APK update left the journal marked online, the new
+manager rotated it and continued logging. A temporary Python HTTP service
+bound to 127.0.0.1 returned HTTP 200, `journalctl -u` showed its output,
+and `journalctl --verify` passed on both generations. Test services were
+disabled, stopped and removed.
+
 ### Android integration
 
 With the ARM64 path library enabled, `fastfetch -l none -s os:kernel`
@@ -169,3 +184,10 @@ tree verified and installed `jq` with `oniguruma` and ran `jq --version`
 (1.8.1). An offline test with signed `fastfetch` and `yyjson` RPMs
 cancelled once, then installed both and ran `fastfetch --version` (2.68.1).
 The host DNF alias files produced warnings for unavailable host plugins.
+
+`tools/test-runtime` also exercised wheel membership and refusal in both
+backends, and tested nested execution, shebangs, argv and spawn exit codes
+in console mode. `tools/test-services` passed on x86-64 with Fedora clients
+and the production supervisor. It covers autostart, lifecycle, failure,
+unsupported settings, `READY=1`, restart after failure, shutdown, journal
+verification and reopening after an interrupted write.

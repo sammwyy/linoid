@@ -29,7 +29,7 @@ Both modes run ARM64 code directly, not through PRoot.
 | Identity | Guest UID 0 mapped to Core | Android app UID |
 | Files | Private Fedora root | Home in Fedora, Android filesystem view |
 | Programs | Fedora image executables | Bash, coreutils, compatible dynamic ELF and Bash scripts |
-| Process control | Private PID namespace | Terminal session |
+| Process control | Private PID namespace | PTY session and Linoid user services |
 | Package database | Fedora RPM database | DNF5 queries, downloads and restricted RPM installs |
 
 **Only run trusted commands in the console.** It shares Core's app sandbox,
@@ -50,8 +50,8 @@ No active shell, command or service migrates between modes.
   The browser does not follow arbitrary symbolic links.
 - **Kernel**, **Bridge** and **Logs** show host capabilities, Android values
   exposed at launch and recent session diagnostics. **Applications**
-  lists added commands in console mode. Service and desktop entry launch
-  require the isolated environment.
+  lists added commands in console mode. **Services** manages user units
+  in the native console. Desktop entry launch requires an isolated session.
 - Leave the activity to keep a running session in a foreground service.
   **Stop** pauses startup across launches until **Start**. Configure
   **Start on open** in Settings. Android may stop the app; closing
@@ -87,6 +87,70 @@ disable the terminal or offline setup.
   Prefer the picker for individual files. Volume links are not kernel
   mounts and are unavailable inside the isolated root.
 
+## Profiles and sudo
+
+On first use Core adds the profile name to `wheel` in Fedora's `/etc/group`.
+`/usr/local/bin/sudo` is a **passwordless compatibility command**, not a
+setuid binary. It checks this membership and dispatches under the current
+UID. Removing the profile from `wheel` disables the wrapper for that profile;
+it is not re-added on every start. `sudo -l` describes the policy and `sudo
+-n COMMAND` runs without prompting. User switching is unsupported.
+
+```sh
+sudo -l
+sudo -n id -u
+sudo dnf install tree
+```
+
+This does not change the Android UID, kernel groups, SELinux policy or
+capabilities. Profiles share an app UID and can edit group data themselves;
+the convenience check does not protect files from other profiles. The
+isolated shell already runs as the namespace's UID 0. Neither mode has
+Android root. No Android password, PAM database or host sudoers file is used.
+
+## User services and journal
+
+The ARM64 native console includes Fedora 44's `systemctl` and `journalctl`
+clients and a Linoid user manager tied to the Core session. Use the
+**Services** page or try a foreground unit:
+
+```sh
+cat > ~/.config/systemd/user/example.service <<'EOF'
+[Unit]
+Description=Example worker
+[Service]
+Type=simple
+ExecStart=/bin/bash -c 'echo Ready; exec sleep 300'
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=default.target
+EOF
+systemctl daemon-reload
+systemctl enable --now example
+systemctl status example
+journalctl -u example.service -n 20
+systemctl disable --now example
+```
+
+`systemctl` defaults to `--user`. The manager supports a subset of the
+private systemd D-Bus interface, including start, stop, restart, status,
+list-units, is-active, is-failed and daemon-reload. A small adapter handles
+`enable` and `disable` for one `default.target` user service. Enabling starts
+it on future console sessions, not at Android boot. Supported unit settings
+include `Description`, `Type=simple` or `notify` (main process `READY=1`),
+one `ExecStart`, `WorkingDirectory`, literal `Environment` assignments,
+`Restart=no|on-failure|always` and integer `RestartSec` in seconds. Unknown
+directives, including `User=`, are rejected, not silently ignored.
+
+The manager records service stdout, stderr and lifecycle events in binary
+journals under `~/.local/state/linoid`. Logs can contain sensitive output.
+This is not a full booted systemd, system bus or journald daemon. No host
+unit management, timers, sockets, cgroups, dependency ordering, logind or
+privileged service setup. Use foreground processes, not self-daemonizing
+services. Closing the UI leaves the session running; exiting Bash or
+stopping Core also stops the manager.
+
 ## Installing console applications
 
 ```sh
@@ -111,7 +175,9 @@ database; DNF history does not record these RPM transactions.
 
 <img src="docs/core-dnf.png" width="420" alt="Native terminal confirming a verified Fastfetch and yyjson install">
 
-Use `run PROGRAM [ARGS...]` or type the name at the Bash prompt. Apps
+Type the name at the Bash prompt or use `run PROGRAM [ARGS...]`. The
+ARM64 compatibility layer resolves `PATH`, common exec/spawn calls and
+executable shebang scripts for available interpreters. Apps
 requiring system paths outside `/usr`, system scriptlets, privileged
 operations, arbitrary interpreters, hard links or a display may not work.
 No base upgrades or removal. This is not a general replacement for Fedora
@@ -123,9 +189,11 @@ Use Linux x86-64 with JDK 21, Python 3.11+, Android SDK platform 35, build
 tools 35.0.0 and Android NDK r26d. Set `ANDROID_HOME` to the SDK directory
 and `ANDROID_NDK_HOME` to the NDK directory (default:
 `$ANDROID_HOME/ndk/android-ndk-r26d`). Install the usual GNU build tools
-including GCC, make, gawk, bison, patch, tar, xz, coreutils, curl and gettext.
+including GCC, G++, make, gawk, bison, patch, tar, bsdtar, xz, coreutils,
+curl and gettext.
 The first build fetches digest-pinned Fedora Minimal 44, GNU libc 2.43,
-ncurses 6.6, xterm.js and Bootlin's ARM64 cross compiler. Allow several minutes for compilation.
+ncurses 6.6, systemd and systemd-shared 259.5 RPMs, xterm.js and Bootlin's
+ARM64 cross compiler. Allow several minutes for compilation.
 Subsequent builds reuse the local cache.
 
 ```sh
@@ -154,3 +222,7 @@ desktop or compositor.
 The included Fedora and GNU components retain their upstream licenses.
 The console uses a compatibility build of GNU libc; its source URL, digest,
 patches and build recipe are under `core/fedora/`.
+The Fedora systemd clients are packaged unchanged. Their matching shared
+library, checksums and extraction recipe are pinned in `core/systemd/build.py`.
+See [upstream source](https://github.com/systemd/systemd/tree/v259.5) and
+[Fedora source RPM](https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/source/tree/Packages/s/systemd-259.5-1.fc44.src.rpm).

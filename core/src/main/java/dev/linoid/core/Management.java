@@ -120,6 +120,10 @@ final class Management {
     }
 
     private void workloads(boolean services) {
+        if (services && core.running() && core.backend == RuntimePolicy.Backend.CONSOLE) {
+            new ServicePane(app, body);
+            return;
+        }
         if (!services && core.running() && core.backend == RuntimePolicy.Backend.CONSOLE) {
             ui.item(body, Icon.TERMINAL, "Open terminal", "Install compatible tools with dnf install NAME",
                     () -> app.navigate(Page.TERMINAL));
@@ -144,7 +148,7 @@ final class Management {
             return;
         }
         if (!core.running() || core.backend != RuntimePolicy.Backend.ISOLATED) {
-            ui.text(ui.card(body), "Requires an isolated Fedora session. Compatibility mode supports Bash jobs, not system workloads.", 15, INK, false);
+            ui.text(ui.card(body), "Start Fedora to manage " + (services ? "services." : "applications."), 15, INK, false);
             ui.item(body, Icon.ACTIVITY, "Processes", "Inspect current jobs", () -> app.navigate(Page.PROCESSES));
             return;
         }

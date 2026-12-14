@@ -79,6 +79,9 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   Bash. Only a successful prompt commits the selection. Existing homes stay
   intact; a pre-workspace console directory moves into the Fedora tree.
   Profiles are preferences, not separate OS identities or access boundaries.
+  `Profile` enrolls each name in Fedora's `wheel` once. `core/fedora/sudo`
+  checks that file and dispatches commands with no password, UID change
+  or host privilege. Group edits are not an Android authorization mechanism.
 - `MainActivity` owns a drawer, section history and directory navigation.
   `Dashboard`, `Management`, `FilesPane` and `TerminalPane` render independent
   views; `Ui` holds shared styles. `CoreService` is a private `specialUse`
@@ -105,7 +108,8 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   maps selected file operands and exposes RPM queries against the extracted
   tree. `paths.c` translates common libc file operations for the console
   shell and compatible dynamic programs, including many Bash redirects.
-  Android device, procfs and sysfs paths remain native. DNF and the RPM
+  `exec.c` uses the same translation and the packaged loader for common
+  exec/spawn functions and shebangs. Android device, procfs and sysfs paths remain native. DNF and the RPM
   helpers use explicit package paths instead. Calls inside libc, direct
   syscalls, absolute symlinks and unhandled operations are not virtualized.
   This is compatibility, not isolation. The isolated Fedora image is unchanged.
@@ -135,6 +139,19 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   across foreground and background process groups. No externally reachable
   command channel or command replay. Detached console children are outside
   the session and are not contained.
+- `core/systemd` implements a console user manager, not PID 1. The supervisor
+  starts it in a separate session and stops it with Bash. Same-UID clients
+  use sd-bus on `$XDG_RUNTIME_DIR/systemd/private`. `ServicePane` invokes
+  the packaged clients off the UI thread; the shell adapter defaults to
+  `--user` and manages `default.target.wants` links. Unit files select argv
+  and environment for trusted foreground programs, not sandbox policies.
+  Start jobs observe early exits or wait for main-PID `READY=1` for notify
+  units. Stop targets the owned process group before reaping its leader.
+  Uncontrolled detached processes are not covered. The pinned Fedora
+  systemd-shared library exposes private journal writer ABI; update the
+  clients, library, declarations and tests together. A per-profile lock
+  protects rotation after an interrupted write or at 16 MiB, retaining
+  one previous file. This does not provide the host bus or journald socket.
 - `TerminalPane` loads checksum-pinned xterm.js assets (`core/terminal`)
   into a network-blocked WebView. An origin-scoped message port carries
   keystrokes, dimensions and output; never evaluate shell output as script.
@@ -146,7 +163,7 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   and simple `.desktop` entries from `/usr/share/applications`, limited to
   programs in `/usr/bin` without parameters except optional file/URL field
   codes. Core runs these without a shell, only inside the isolated root.
-  No service autostart, graphical display or general desktop-entry parser.
+  No isolated service autostart, graphical display or general desktop-entry parser.
 - `AndroidBridge` exports a versioned, read-only launch snapshot as
   `LINOID_BRIDGE_VERSION`, `LINOID_ANDROID_API` and, when available,
   `LINOID_BATTERY_PERCENT`. `AndroidAccess` separates install-time service

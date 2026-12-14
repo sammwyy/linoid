@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import tempfile
 
@@ -21,6 +22,10 @@ def session(mode, cwd, env):
         'I[[ -t 0 && -t 1 && -t 2 && $- == *m* ]] && echo tty-active',
         'Iecho "BASH=$BASH_VERSION UID=$UID"',
         'Iuname -m; ls -d .; echo content > testfile; cat testfile',
+        'Isudo -n -l; [[ $(sudo -n id -u) == "$UID" ]] && echo same-uid',
+        'Isudo -u root true || echo switch-refused',
+        'ILINOID_PROFILE=other sudo -n true || echo nonmember-refused',
+        'Isudo -n rpm -q bash',
     ]
     if mode == "isolated":
         commands += [
@@ -57,6 +62,8 @@ def session(mode, cwd, env):
     assert result.returncode == 0 and "BASH=5." in output
     assert "\ntty-active\n" in output and "no job control" not in output
     assert "content\n" in output and platform.machine() in output
+    assert "NOPASSWD: ALL as current UID" in output and "\nsame-uid\n" in output
+    assert "\nswitch-refused\n" in output and "\nnonmember-refused\n" in output
     if mode == "isolated":
         assert "UID=0" in output and "ID=fedora" in output
         assert "CapEff:\t0000000000000000" in output
@@ -89,7 +96,12 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     subprocess.run(["java", "-cp", work, "dev.linoid.core.Extract", assets / "fedora.zip", root], check=True)
     for lib in (assets / "libraries").read_text().split():
         (work / lib).symlink_to(payload / f"lib{lib}.so")
-    common = {"LANG": "C", "TERM": "dumb", "PS1": "$ "}
+    sudo = root / "usr/local/bin/sudo"
+    shutil.copyfile(assets / "sudo", sudo)
+    sudo.chmod(0o755)
+    group = root / "etc/group"
+    group.write_text(group.read_text().replace("wheel:x:10:", "wheel:x:10:linoid"))
+    common = {"LANG": "C", "TERM": "dumb", "PS1": "$ ", "LINOID_PROFILE": "linoid"}
     home = root / "home/linoid"
     home.mkdir()
     subprocess.run(["cc", "-O2", src / "testHost/spawn.c", "-o", home / "spawn"], check=True)
@@ -98,7 +110,7 @@ with tempfile.TemporaryDirectory(dir=base) as work:
                                   CONSOLE_RC=assets / "console.rc", LINOID_PATHS=paths))
     subprocess.run([supervisor, "probe"], check=True)
     (root / "host-marker").symlink_to(supervisor)
-    session("isolated", root, dict(common, HOME="/root", PATH="/usr/bin"))
+    session("isolated", root, dict(common, HOME="/root", PATH="/usr/local/bin:/usr/bin"))
     with subprocess.Popen([supervisor, "isolated"], cwd=root, env=dict(common, HOME="/root", PATH="/usr/bin"),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         process.stdin.write(b"W41 99\nK" + b"stty size\recho leftX\x7f-right\rexit\r".hex().encode() + b"\n")

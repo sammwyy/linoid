@@ -1,0 +1,58 @@
+#!/bin/bash
+# Without a booted system manager, upstream enable/disable use offline
+# filesystem operations unavailable to Android. Support default.target only.
+original=("$@")
+now=false
+action=
+unit=
+for arg in "$@"; do
+    case $arg in
+        --user|--no-pager) ;;
+        --now) now=true ;;
+        --system|--global|--root*|-H*|--host*|-M*|--machine*)
+            echo 'Linoid manages local user units only.' >&2; exit 2 ;;
+        -*) ;;
+        *)
+            if [[ -z $action ]]; then action=$arg
+            elif [[ -z $unit ]]; then unit=$arg
+            else unit=invalid/arguments
+            fi ;;
+    esac
+done
+if [[ $action != enable && $action != disable ]]; then
+    exec -a systemctl "$LIBS/systemctl" --user "${original[@]}"
+fi
+for arg in "$@"; do
+    case $arg in
+        --user|--no-pager|--now) ;;
+        -*) echo 'Unsupported enable/disable option' >&2; exit 2 ;;
+    esac
+done
+[[ $unit == *.service ]] || unit+=.service
+if [[ ! $unit =~ ^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,119}\.service$ ]]; then
+    echo 'Expected one user service name' >&2
+    exit 2
+fi
+dir=$HOME/.config/systemd/user
+target=$dir/default.target.wants
+if [[ -L $target ]]; then echo 'Invalid wants directory' >&2; exit 1; fi
+link=$target/$unit
+if [[ -L $link && $(readlink -- "$link") != "../$unit" && $(readlink -- "$link") != "$dir/$unit" ]]; then
+    echo 'Refusing to replace an unrelated link' >&2
+    exit 1
+fi
+if [[ $action == enable ]]; then
+    if [[ ! -f $dir/$unit || -L $dir/$unit ]] ||
+        ! awk '/^\[/ {install = ($0 == "[Install]")} install && /^WantedBy *= *default\.target *$/ {found=1} END {exit !found}' "$dir/$unit"; then
+        echo 'Expected [Install] with WantedBy=default.target' >&2
+        exit 1
+    fi
+    [[ -d $target ]] || mkdir -- "$target" || exit 1
+    [[ -L $link ]] || ln -sT -- "../$unit" "$link" || exit 1
+    verb=start
+else
+    if [[ -L $link ]]; then rm -- "$link" || exit 1; fi
+    verb=stop
+fi
+"$LIBS/systemctl" --user daemon-reload || exit 1
+if $now; then exec -a systemctl "$LIBS/systemctl" --user "$verb" "$unit"; fi

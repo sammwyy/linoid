@@ -112,6 +112,18 @@ static int launch(const struct launch *op, const char *file, bool search, char *
         command[i++] = "--argv0";
         command[i++] = args[0] ?: path;
         command[i++] = (char *)physical;
+        char journal[PATH_MAX];
+        const char *directory = getenv("LINOID_JOURNAL");
+        if (directory && !strncmp(physical, libs, strlen(libs))) {
+            const char *tool = physical + strlen(libs);
+            if (!strcmp(tool, "/bin/journalctl")) {
+                if (snprintf(journal, sizeof(journal), "--file=%s/*.journal", directory) >= PATH_MAX) {
+                    free(command);
+                    return ENAMETOOLONG;
+                }
+                command[i++] = journal;
+            }
+        }
         for (size_t j = 1; j < count; ++j) command[i++] = args[j];
         error = invoke(op, loader, command, env);
     } else error = ENOEXEC;

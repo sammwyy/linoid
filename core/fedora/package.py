@@ -93,6 +93,7 @@ def package(arch, output, android):
                 executable(name, "usr/bin/" + name)
                 rc.write(f'{name}() {{ __fedora {name} "$@"; }}\n')
         (assets / "release").write_bytes(image.extractfile("usr/lib/os-release").read())
+        shutil.copyfile(Path(__file__).with_name("sudo"), assets / "sudo")
 
 
 if __name__ == "__main__":

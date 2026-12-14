@@ -1,0 +1,43 @@
+#!/bin/bash
+# Linoid wheel policy: passwordless dispatch, never a change of credentials.
+profile=${LINOID_PROFILE:-}
+allowed=false
+if [[ $profile =~ ^[a-z][a-z0-9_-]{0,30}$ ]]; then
+    while IFS=: read -r group password gid members; do
+        if [[ $group == wheel && ,$members, == *",$profile,"* ]]; then
+            allowed=true
+            break
+        fi
+    done < "${LINOID_ROOT:-}/etc/group"
+fi
+if [[ $allowed != true ]]; then
+    echo 'sudo: the active Linoid profile is not in Fedora wheel' >&2
+    exit 1
+fi
+
+while (( $# )); do
+    case "$1" in
+        -n|--non-interactive) shift ;;
+        -v|--validate) exit 0 ;;
+        -l|--list)
+            printf 'Linoid profile %s (wheel): NOPASSWD: ALL as current UID %d only\n' "$profile" "$EUID"
+            exit 0 ;;
+        -h|--help)
+            echo 'Usage: sudo [-n] [--] COMMAND [ARG...] | sudo -l | sudo -v'
+            echo 'Linoid compatibility command: does not change UID or grant Android root.'
+            exit 0 ;;
+        --) shift; break ;;
+        -*) printf 'sudo: unsupported option %s; Linoid does not switch users\n' "$1" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+if (( ! $# )); then echo 'Usage: sudo [-n] COMMAND [ARG...]' >&2; exit 2; fi
+if [[ -t 2 && $EUID != 0 ]]; then
+    printf 'sudo: Linoid compatibility mode (UID %d, no elevation)\n' "$EUID" >&2
+fi
+# DNF and RPM are console functions with the correct Fedora install root.
+if [[ $(type -t -- "$1") == function ]]; then
+    "$@"
+    exit $?
+fi
+exec -- "$@"
