@@ -30,8 +30,7 @@ refused startup without a console retry. In **Distribution**, the first
 hard link failed on this filesystem. After adding a regular-file copy
 fallback, extraction succeeded; Bash, RPM and DNF5 were present. The
 browser listed the Fedora tree and refused to follow `/bin` (a symlink).
-The extracted tree is **not** the active console root. RPM and DNF5 have
-not been executed on this device.
+The extracted tree is **not** a kernel-enforced root in compatibility mode.
 
 `tools/check-device` passed against the installed ARM64 debug APK: automatic
 start, shell command, bridge snapshot, process list, finishing and reopening
@@ -41,8 +40,28 @@ device reboot, forced process death, an isolated Android session or individual
 process termination. All packaged ELF load segments had at least 16 KiB
 alignment; a 16 KiB device was not available for execution.
 
+### Workspace and compatibility updates
+
+On the same phone, the new PTY required two more adaptations. Fedora's
+libtinfo requested `setfsuid`/`setfsgid` while reading terminfo. Android
+rejected them, so the console builds ncurses 6.6 without this optional
+feature. SELinux also denied extended termios (`TCGETS2`). The ARM64
+console libc uses standard termios for the PTY, not arbitrary baud rates.
+
+In the installed app, `tty` returned `/dev/pts/27`, `stty size` reported
+12 rows and 40 columns with the keyboard open, `pwd` showed `/home/linoid`,
+`uname -m` returned `aarch64` and `rpm -q bash` returned
+`bash-5.3.9-3.fc44.aarch64`. This tests an RPM query, not installation or
+DNF5. The file browser opened directly at `/`; tapping the magnifier and
+typing `home` narrowed the list to one directory. Closing search restored
+the list. Back from `/home` returned to `/`, then Overview.
+The subsequent profile build displayed the setup screen with compatibility
+mode and detected the existing Fedora tree. ADB disconnected before the
+profile submission and updated reconnect/Stop test could be verified.
+
 To reproduce, select the intended device with `ANDROID_SERIAL`, run
-`tools/device install` and keep Core visible, idle and in Automatic mode.
+`tools/device install`, complete setup in Automatic mode, press Stop and
+keep Overview visible. The updated smoke test expects the default keyboard.
 Run `tools/check-device` without interacting with the screen. It uses ADB
 input and UI Automator, which may need device approval. For a manual
 negative check, enable **Require isolation** before starting on a device

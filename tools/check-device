@@ -33,7 +33,7 @@ def wait(text):
     for _ in range(6):
         nodes = screen()
         for node in nodes:
-            if text in node.get("text", ""):
+            if text in node.get("text", "") or text == node.get("content-desc"):
                 return node
         if any("SIGSYS" in n.get("text", "") or "Startup failed" in n.get("text", "") for n in nodes):
             raise RuntimeError("Startup failed; inspect Logs")
@@ -42,7 +42,7 @@ def wait(text):
 
 def tap(text):
     node = wait(text)
-    if node.get("text") != text or node.get("enabled") != "true":
+    if text not in (node.get("text"), node.get("content-desc")) or node.get("enabled") != "true":
         raise RuntimeError("Unexpected or disabled control: " + text)
     x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
     foreground()
@@ -50,40 +50,54 @@ def tap(text):
     time.sleep(0.8)
 
 
-def command(line):
-    tap("Command")
-    if not re.fullmatch(r"[a-zA-Z0-9_ -]+", line):
-        raise ValueError(line)
-    adb("shell", "input", "text", line.replace(" ", "%s"))
-    adb("shell", "input", "keyevent", "KEYCODE_ENTER")
-    time.sleep(0.8)
+def back():
+    foreground()
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(0.7)
 
 
 def open_app():
     adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
 
 
-open_app()
-if wait("Require isolation").get("checked") != "false":
-    raise RuntimeError("Select Automatic first")
+wait("Overview")
+if not any(n.get("text") == "Start" for n in screen()):
+    raise RuntimeError("Complete setup, select Automatic and stop the runtime before testing")
 tap("Start")
-mode = wait("Running -").get("text")
-print(mode, flush=True)
-tap("Shell")
-command("uname -m")
-wait("aarch64")
-command("printenv LINOID_BRIDGE_VERSION")
-wait("1\nfedora $ ")
-command("sleep 20")
-tap("<    Shell")
-tap("Processes")
-wait("shell")
-tap("<    Processes")
+wait("Running")
+tap("Filesystem")
+wait("/")
+tap("Search")
+adb("shell", "input", "text", "home")
+wait("home")
+tap("Close search")
+tap("home")
+back()
+wait("Search")
+back()
+wait("Overview")
+tap("Menu")
+tap("Terminal")
+shell = wait("Bash  /  PTY").get("text")
 foreground()
-adb("shell", "input", "keyevent", "KEYCODE_BACK")
+adb("shell", "input", "text", "sleep%s60")
+adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 time.sleep(1)
+tap("Back")
+tap("Processes")
+wait("Shell")
+wait("End")
+back()
+wait("Overview")
+back()
 open_app()
-wait(mode)
+wait("Running")
+tap("Open terminal")
+wait(shell)
+tap("Back")
 tap("Stop")
 wait("Stopped")
-print("Shell, bridge, process listing, activity reconnect and stop passed")
+back()
+open_app()
+wait("Stopped")
+print("Filesystem search, Back, drawer, PTY job, reconnect and persistent Stop passed")

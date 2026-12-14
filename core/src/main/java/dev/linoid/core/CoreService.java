@@ -94,6 +94,10 @@ public final class CoreService extends Service {
 
     boolean paused() { return history.getBoolean("paused", false); }
 
+    String username() { return history.getString("profile", ""); }
+
+    private Profile profile;
+
     boolean running() {
         return mode != null && !stopping && session != null && session.ready && session.process.isAlive();
     }
@@ -106,6 +110,13 @@ public final class CoreService extends Service {
             return START_NOT_STICKY;
         }
         if (mode != null) return START_NOT_STICKY;
+        try {
+            String requested = intent.getStringExtra("profile");
+            profile = new Profile(requested == null ? username() : requested);
+        } catch (IllegalArgumentException invalid) {
+            finish(invalid.getMessage());
+            return START_NOT_STICKY;
+        }
         history.edit().putBoolean("paused", false).apply();
         session = null;
         startedAt = 0;
@@ -135,7 +146,7 @@ public final class CoreService extends Service {
     private void launch(RuntimePolicy.Backend selected, String reason) {
         try {
             boolean isolated = selected == RuntimePolicy.Backend.ISOLATED;
-            Session started = new Session(fedora.start(isolated, bridge.snapshot()));
+            Session started = new Session(fedora.start(isolated, bridge.snapshot(), profile));
             main.post(() -> {
                 backend = selected;
                 selection = reason;
@@ -184,6 +195,7 @@ public final class CoreService extends Service {
     private void checkStartup(Session started, int remaining) {
         if (destroyed || stopping || session != started || mode == null) return;
         if (started.ready) {
+            history.edit().putString("profile", profile.name()).apply();
             startedAt = SystemClock.elapsedRealtime();
             record(backend == RuntimePolicy.Backend.ISOLATED ? "Running - isolated" : "Running - native console", true);
             startForeground(1, notification());

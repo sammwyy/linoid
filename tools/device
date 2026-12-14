@@ -12,7 +12,7 @@ case "${1:-status}" in
     logs) adb logcat -s Linoid:I AndroidRuntime:E ;;
     status)
         adb shell 'getprop ro.build.version.release; getprop ro.product.cpu.abi; uname -r; getenforce'
-        adb shell "ps -A | grep -E 'dev.linoid.core|libsupervisor|libloader' || true"
+        adb shell "ps -A | grep -E 'dev.linoid.core|libsupervisor|lib(compat-)?loader' || true"
         ;;
     *) echo "Usage: tools/device [install|open|status|logs]" >&2; exit 2 ;;
 esac

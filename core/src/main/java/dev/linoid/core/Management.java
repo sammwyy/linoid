@@ -190,6 +190,11 @@ final class Management {
     }
 
     private void settings() {
+        ui.title(body, "PROFILE");
+        ui.item(body, Icon.TERMINAL, core.username(), "/home/" + core.username(), () -> {
+            if (core.mode == null) app.editProfile();
+            else Toast.makeText(app, "Stop the session before changing profiles", Toast.LENGTH_SHORT).show();
+        });
         ui.title(body, "RUNTIME");
         option("auto", "Start on open", "Stop pauses automatic startup until you press Start again.", true);
         option("strict", app.getString(R.string.strict), "Never fall back to the Android app UID. Requires kernel support.", false);

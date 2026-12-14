@@ -47,6 +47,8 @@ public final class MainActivity extends Activity {
     private LinearLayout frame, menu;
     private TerminalPane terminal;
     private FilesPane browser;
+    private boolean setup;
+    String draft = "";
     private boolean resumed;
     private boolean attempted;
     private int ticks;
@@ -89,6 +91,8 @@ public final class MainActivity extends Activity {
         if (state != null) {
             for (String page : state.getStringArray("stack")) stack.addLast(Page.valueOf(page));
             location = state.getString("path", "");
+            setup = state.getBoolean("setup");
+            draft = state.getString("draft", "");
         }
         if (stack.isEmpty()) stack.push(Page.OVERVIEW);
         LinearLayout inset = ui.column();
@@ -121,6 +125,8 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putStringArray("stack", stack.stream().map(Enum::name).toArray(String[]::new));
         state.putString("path", location);
+        state.putString("draft", draft);
+        state.putBoolean("setup", setup);
     }
 
     @Override protected void onStart() {
@@ -156,20 +162,43 @@ public final class MainActivity extends Activity {
     private void maybeStart() {
         if (attempted || !resumed || core == null) return;
         attempted = true;
-        if (core.mode == null && !core.paused() && prefs.getBoolean("auto", true)) toggle();
+        if (!setup && !core.username().isEmpty() && core.mode == null && !core.paused()
+                && prefs.getBoolean("auto", true)) toggle();
     }
 
     void toggle() {
         if (core == null) return;
         if (core.mode != null) core.stopRuntime();
-        else startForegroundService(new Intent(this, CoreService.class)
+        else start(core.username());
+    }
+
+    void start(String name) {
+        startForegroundService(new Intent(this, CoreService.class).putExtra("profile", name)
                 .setAction(prefs.getBoolean("strict", false) ? CoreService.STRICT : CoreService.AUTO));
+    }
+
+    void editProfile() {
+        draft = core.username();
+        setup = true;
+        render();
+    }
+
+    void completeSetup() {
+        setup = false;
+        draft = "";
+        stack.clear();
+        stack.push(Page.OVERVIEW);
+        render();
     }
 
     @Override public void onBackPressed() { back(); }
 
     private void back() {
         if (drawer.isDrawerVisible(drawerView)) drawer.closeDrawers();
+        else if (setup && core != null && !core.username().isEmpty() && core.mode == null) {
+            setup = false;
+            render();
+        }
         else if (browser != null && browser.up()) return;
         else if (stack.size() > 1) {
             stack.pop();
@@ -221,6 +250,13 @@ public final class MainActivity extends Activity {
     void render() {
         if (core == null) return;
         dispose();
+        if (core.username().isEmpty() || (setup && !core.running())) {
+            drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+            new SetupPane(this, ui.content(frame));
+            return;
+        }
+        setup = false;
+        drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
         Page page = stack.peek();
         navigation(page);
         LinearLayout header = ui.row();

@@ -10,7 +10,13 @@ distribution. Device compatibility is not established by CPU architecture alone.
 
 ## Using Core
 
-Open **Linoid Core**. Automatic mode checks the kernel
+Open **Linoid Core**, choose a Linux profile name and tap **Set up and start**.
+Fedora is bundled with the APK. Setup reuses an existing image or extracts
+it offline. A profile selects the prompt and `/home/<name>`, not a separate
+system user. To change profiles, stop the session and open **Settings**.
+Existing home directories remain available.
+
+Automatic mode checks the kernel
 from inside the application. It prefers an isolated Fedora environment and
 can start a native console instead. Overview shows the mode, session uptime,
 process count and device usage. See **Kernel & mounts** for probe results.
@@ -46,7 +52,7 @@ No active shell, command or service migrates between modes.
   **Start on open** in Settings. Android may stop the app; closing
   the UI is not a guarantee of persistence. There is no automatic boot start.
 
-<img src="docs/core-overview.png" width="300" alt="Core overview on an ARM64 phone without user and PID namespaces">
+<img src="docs/core-overview.png" width="260" alt="Core overview on an ARM64 phone without user and PID namespaces"> <img src="docs/core-files.png" width="260" alt="Fedora filesystem with inline path and search controls">
 
 ## Build and install
 

@@ -67,7 +67,12 @@ app sandbox alone is not a container.
 
 Java sources live under `core/src/main/java/dev/linoid/core/`.
 
-- `MainActivity` owns a drawer, section history and a directory back stack.
+- `SetupPane` collects a validated `Profile` before first launch. The private
+  service prepares the bundled image and `/home/<name>` before spawning
+  Bash. Only a successful prompt commits the selection. Existing homes stay
+  intact; a pre-workspace console directory moves into the Fedora tree.
+  Profiles are preferences, not separate OS identities or access boundaries.
+- `MainActivity` owns a drawer, section history and directory navigation.
   `Dashboard`, `Management`, `FilesPane` and `TerminalPane` render independent
   views; `Ui` holds shared styles. `CoreService` is a private `specialUse`
   foreground service. Opening Core requests startup unless automatic start

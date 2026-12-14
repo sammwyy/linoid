@@ -82,7 +82,9 @@ final class Session {
                 synchronized (this) {
                     append(terminal, new String(buffer, 0, n));
                     offset += n;
-                    if (!ready && terminal.indexOf("fedora $ ") >= 0) ready = true;
+                    if (!ready && (terminal.indexOf("@fedora $ ") >= 0 || terminal.indexOf("@fedora # ") >= 0)) {
+                        ready = true;
+                    }
                 }
                 Runnable changed = listener;
                 if (changed != null) changed.run();
