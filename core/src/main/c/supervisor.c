@@ -5,6 +5,7 @@
 #include <linux/capability.h>
 #include <linux/securebits.h>
 #include <poll.h>
+#include <pwd.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -90,8 +91,11 @@ static void launch(int input, const char *program) {
         if (chdir("/root")) fail("home");
         execl("/bin/bash", "bash", "--noprofile", "--norc", "-i", (char *)NULL);
     } else {
-        char loader[4096], bash[4096];
-        snprintf(loader, sizeof(loader), "%s/libloader.so", getenv("PAYLOAD"));
+        struct passwd *user = getpwuid(getuid());
+        if (user) setenv("USER", user->pw_name, 1);
+        char bash[4096];
+        const char *loader = getenv("LOADER");
+        if (!loader || !getenv("PAYLOAD") || !getenv("LIBS") || !getenv("CONSOLE_RC")) _exit(126);
         snprintf(bash, sizeof(bash), "%s/libbash.so", getenv("PAYLOAD"));
         execl(loader, loader, "--library-path", getenv("LIBS"), "--argv0", "bash",
               bash, "--noprofile", "--rcfile", getenv("CONSOLE_RC"), "-i", (char *)NULL);

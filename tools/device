@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app=dev.linoid.core
+case "${1:-status}" in
+    install)
+        ./gradlew :core:assembleDebug
+        adb install -r core/build/outputs/apk/debug/core-debug.apk
+        adb shell am start -W -n "$app/.MainActivity"
+        ;;
+    open) adb shell am start -W -n "$app/.MainActivity" ;;
+    logs) adb logcat -s Linoid:I AndroidRuntime:E ;;
+    status)
+        adb shell 'getprop ro.build.version.release; getprop ro.product.cpu.abi; uname -r; getenforce'
+        adb shell "ps -A | grep -E 'dev.linoid.core|libsupervisor|libloader' || true"
+        ;;
+    *) echo "Usage: tools/device [install|open|status|logs]" >&2; exit 2 ;;
+esac

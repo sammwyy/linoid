@@ -1,0 +1,6 @@
+--- a/sysdeps/unix/sysv/linux/openat2.c
++++ b/sysdeps/unix/sysv/linux/openat2.c
+@@ -19,3 +19,2 @@
+ #include <fcntl.h>
+-#include <bits/openat2.h>
+ #include <sysdep-cancel.h>

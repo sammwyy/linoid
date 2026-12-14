@@ -1,0 +1,22 @@
+--- a/sysdeps/unix/sysv/linux/kernel-features.h
++++ b/sysdeps/unix/sysv/linux/kernel-features.h
+@@ -55 +55 @@
+-#define __ASSUME_SET_ROBUST_LIST	1
++/* Android applications cannot register process-shared robust mutexes.  */
+--- a/sysdeps/nptl/dl-tls_init_tp.c
++++ b/sysdeps/nptl/dl-tls_init_tp.c
+@@ -95,8 +95 @@
+-    int res = INTERNAL_SYSCALL_CALL (set_robust_list, &pd->robust_head,
+-                                     sizeof (struct robust_list_head));
+-    if (!INTERNAL_SYSCALL_ERROR_P (res))
+-      {
+-#ifndef __ASSUME_SET_ROBUST_LIST
+-        __nptl_set_robust_list_avail = true;
+-#endif
+-      }
++    __nptl_set_robust_list_avail = false;
+--- a/sysdeps/nptl/_Fork.c
++++ b/sysdeps/nptl/_Fork.c
+@@ -52,2 +51,0 @@
+-      INTERNAL_SYSCALL_CALL (set_robust_list, &self->robust_head,
+-			     sizeof (struct robust_list_head));

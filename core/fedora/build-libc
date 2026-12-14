@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+unset LD_LIBRARY_PATH
+here=$(cd "$(dirname "$0")" && pwd)
+cache="$here/../../.cache"
+mkdir -p "$cache" "$1"
+output=$(realpath "$1")
+cd "$cache"
+
+fetch() {
+    local file=$1 digest=$2 url=$3
+    if [[ ! -f $file ]]; then
+        curl -fLsS --retry 3 "$url" -o "$file.part"
+        mv "$file.part" "$file"
+    fi
+    echo "$digest  $file" | sha256sum -c -
+}
+
+fetch bootlin.tar.xz dfb47eee874eef9e8a7fc042eee4e0a183f444b6bcde6a82fef8f009918389c9 \
+    https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/aarch64--glibc--stable-2025.08-1.tar.xz
+fetch glibc-2.43.tar.xz d9c86c6b5dbddb43a3e08270c5844fc5177d19442cf5b8df4be7c07cd5fa3831 \
+    https://mirrors.kernel.org/gnu/glibc/glibc-2.43.tar.xz
+
+if [[ ! -x bootlin/bin/aarch64-linux-gcc ]]; then
+    mkdir -p bootlin
+    tar xf bootlin.tar.xz --strip-components=1 -C bootlin
+fi
+export PATH="$PWD/bootlin/bin:$PATH"
+key=$(cat "$here/build-libc" "$here/"*.patch | sha256sum | cut -c1-16)
+build="$PWD/libc-$key"
+mkdir -p "$build"
+if [[ ! -f $build/config.make ]]; then
+    tar xf glibc-2.43.tar.xz -C "$build"
+    patch -s -p1 -d "$build/glibc-2.43" < "$here/android-threads.patch"
+    # glibc 2.43 includes its fallback open_how twice with pre-5.6 headers.
+    patch -s -p1 -d "$build/glibc-2.43" < "$here/openat2-header.patch"
+    (
+        cd "$build"
+        printf '%s\n' 'LDFLAGS.so += -Wl,-z,max-page-size=65536' \
+            'LDFLAGS-rtld += -Wl,-z,max-page-size=65536' > configparms
+        CC=aarch64-linux-gcc CXX=aarch64-linux-g++ CFLAGS="-O2 -g0" \
+            "$build/glibc-2.43/configure" --prefix=/usr --build=x86_64-linux-gnu \
+            --host=aarch64-linux --disable-werror --disable-profile \
+            --with-headers="$(aarch64-linux-gcc -print-sysroot)/usr/include" > configure.log
+    )
+fi
+make -C "$build" -j"${LINOID_JOBS:-$(nproc)}" lib > "$build/build.log"
+aarch64-linux-strip --strip-unneeded "$build/elf/ld.so" -o "$output/libcompat-loader.so"
+aarch64-linux-strip --strip-unneeded "$build/libc.so" -o "$output/libcompat-c.so"

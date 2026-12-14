@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -49,7 +50,28 @@ final class RootImage {
                 }
             }
             if (!Files.isRegularFile(stage.resolve("usr/bin/bash"))) throw new IOException("Incomplete root");
-            for (var link : hard.entrySet()) Files.createLink(link.getKey(), link.getValue());
+            boolean linksSupported = true;
+            for (var link : hard.entrySet()) {
+                Path path = link.getKey();
+                Path original = link.getValue();
+                if (linksSupported) {
+                    try {
+                        Files.createLink(path, original);
+                        continue;
+                    } catch (IOException | UnsupportedOperationException unavailable) {
+                        if (!Files.isRegularFile(original) || Files.exists(path)) throw unavailable;
+                        linksSupported = false;
+                    }
+                }
+                // Android app storage can reject hard links even within the same directory.
+                try (var data = Files.newInputStream(original)) {
+                    Files.copy(data, path);
+                }
+                if (Files.getPosixFilePermissions(original).contains(PosixFilePermission.OWNER_EXECUTE)
+                        && !path.toFile().setExecutable(true, true)) {
+                    throw new IOException("Cannot mark executable: " + path);
+                }
+            }
             for (var link : symbolic.entrySet()) Files.createSymbolicLink(link.getKey(), link.getValue());
             Files.move(stage, target, StandardCopyOption.ATOMIC_MOVE);
         } finally {

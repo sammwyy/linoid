@@ -38,10 +38,18 @@
   and user namespaces. It fetches the pinned native host image and exercises
   the actual supervisor and Java extractor. Do not use `sudo` to fix failures.
 - For Android changes run `adb devices -l`, select the authorized target with
-  `ANDROID_SERIAL` if necessary and use `./gradlew :core:installDebug`.
+  `ANDROID_SERIAL` if necessary and use `tools/device install`.
+  `tools/device status`, `tools/device open` and `tools/device logs` use
+  the same target. `tools/check-device` drives a visible idle Core in
+  Automatic mode via UI Automator. Use only on an unlocked test device,
+  not during an existing session. Avoid capturing unrelated app content.
   Inspect logs and test on Android 15 ARM64. Exercise startup, shell, process
   exit, file boundaries, closing/reopening the UI, stop and failure recovery.
   An emulator, host test or successful build is not physical-device evidence.
+- The compatibility libc build uses the checkout-local `.cache/` and
+  `LINOID_JOBS` (default `nproc`). Keep patches minimal and the primary
+  Fedora image unmodified. When updating packages check licenses, digests,
+  loader ABI, ARM64 segment alignment and actual Android app execution.
 - Add targeted regression coverage for meaningful behavior. Record exactly
   which checks ran, failures, device context and anything left unverified.
 - Keep `ARCHITECTURE.md` synchronized with implementation locations,

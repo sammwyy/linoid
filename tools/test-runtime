@@ -61,7 +61,8 @@ with tempfile.TemporaryDirectory(dir=base) as work:
         (work / lib).symlink_to(payload / f"lib{lib}.so")
     common = {"LANG": "C", "TERM": "dumb", "PS1": "$ "}
     session("console", work, dict(common, PAYLOAD=payload, LIBS=work, HOME=work,
-                                  PATH="/nonexistent", CONSOLE_RC=assets / "console.rc"))
+                                  PATH="/nonexistent", LOADER=payload / "libloader.so",
+                                  CONSOLE_RC=assets / "console.rc"))
     subprocess.run([supervisor, "probe"], check=True)
     (root / "host-marker").symlink_to(supervisor)
     session("isolated", root, dict(common, HOME="/root", PATH="/usr/bin"))

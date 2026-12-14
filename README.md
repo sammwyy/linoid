@@ -8,25 +8,76 @@ instruction translation or a second kernel.
 is Android 15 (API 35) on ARM64. This is a source build, not a released
 distribution. Device compatibility is not established by CPU architecture alone.
 
-## Build
+## Using Core
+
+Open **Linoid Core** and press **Start**. Automatic mode checks the kernel
+from inside the application. It prefers an isolated Fedora environment and
+can start a native console instead. The overview shows the selected mode
+and probe result. Both modes run ARM64 code directly, not through PRoot.
+
+| | Isolated | Native console |
+| --- | --- | --- |
+| Identity | Guest UID 0 mapped to Core | Android app UID |
+| Files | Private Fedora root | Android view, private console home |
+| Programs | Fedora image executables | Packaged Bash and selected utilities |
+| Process control | Private PID namespace | Session process group |
+| Package database | Fedora RPM database | Not available |
+
+**Only run trusted commands in the console.** It shares Core's app sandbox,
+including access to Core's own files. Turn on **Require isolation** before
+starting to prevent fallback. This does not upgrade the device kernel.
+No active shell, command or service migrates between modes.
+
+- **Shell** sends lines to a persistent Bash process. Try `echo "$BASH_VERSION"`,
+  `uname -m`, `ls` or `printenv LINOID_ANDROID_API`. This is not a full
+  terminal emulator: terminal job control and full-screen programs are unsupported.
+- **Processes** lists visible session processes and offers termination.
+  **Files** provides read-only previews without following symlinks.
+- **Distribution** can extract Fedora for inspection even if isolation is
+  unavailable. Extraction is not required for the native console.
+- **Kernel**, **Bridge** and **Logs** show host capabilities, Android values
+  exposed at launch and recent session diagnostics. **Services** and
+  **Applications** require the isolated environment.
+- Leave the activity to keep a running session in a foreground service.
+  Press **Stop** or exit Bash to end it. Android may stop the app; closing
+  the UI is not a guarantee of persistence. There is no automatic boot start.
+
+<img src="docs/core-overview.png" width="300" alt="Core overview on an ARM64 phone without user and PID namespaces">
+
+## Build and install
 
 Use Linux x86-64 with JDK 21, Python 3.11+, Android SDK platform 35, build
 tools 35.0.0 and Android NDK r26d. Set `ANDROID_HOME` to the SDK directory
 and `ANDROID_NDK_HOME` to the NDK directory (default:
-`$ANDROID_HOME/ndk/android-ndk-r26d`). The first build fetches a SHA-256
-pinned Fedora Minimal 44 ARM64 layer from Fedora's registry.
+`$ANDROID_HOME/ndk/android-ndk-r26d`). Install the usual GNU build tools
+including GCC, make, gawk, bison, patch, tar, xz, coreutils, curl and gettext.
+The first build fetches SHA-256 pinned Fedora Minimal 44, GNU libc 2.43
+and Bootlin's ARM64 cross compiler. Allow several minutes for compilation.
+Subsequent builds reuse the local cache.
 
 ```sh
 ./gradlew :core:assembleDebug
+adb devices -l
+tools/device install
 ```
 
 The APK is written to `core/build/outputs/apk/debug/`. The Android project
 lives in `core/`; see [Architecture](ARCHITECTURE.md) for component boundaries.
+Enable Android debugging and authorize the computer. Set `ANDROID_SERIAL`
+if more than one ADB transport is connected. `tools/device install` builds,
+installs and opens Core without needing Android root.
 
 ## Runtime requirements
 
 An isolated root requires working unprivileged user, PID, mount, IPC, network
 and UTS namespaces as well as permission to mount and execute the userspace.
-Many Android kernels omit these features. A separate native console uses
-Fedora Bash, glibc and selected utilities with the caller's UID. **It is not
-a container. Only run trusted commands there.**
+Many Android kernels omit these features. Android process policies can also
+limit native software independently of CPU and kernel support. See
+[device validation](docs/validation.md) for the tested configurations.
+The isolated runtime does not provide network access, a full boot process
+or general-purpose package installation. This project does not include a
+desktop or compositor.
+
+The included Fedora and GNU components retain their upstream licenses.
+The console uses a compatibility build of GNU libc; its source URL, digest,
+patches and build recipe are under `core/fedora/`.

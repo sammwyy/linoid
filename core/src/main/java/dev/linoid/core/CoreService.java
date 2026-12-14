@@ -1,0 +1,231 @@
+package dev.linoid.core;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Binder;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.Log;
+
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class CoreService extends Service {
+    static final String INSTALL = "install", STRICT = "strict", AUTO = "auto", STOP = "stop";
+    private static final String CHANNEL = "runtime";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private SharedPreferences history;
+    private boolean destroyed;
+    private boolean stopping;
+    Fedora fedora;
+    AndroidBridge bridge;
+    volatile Diagnostics.Report report;
+    RuntimePolicy.Backend backend;
+    String selection = "";
+    String mounts = "";
+    String distribution = "";
+    String status;
+    String mode;
+    Session session;
+
+    final class Local extends Binder {
+        CoreService service() { return CoreService.this; }
+    }
+
+    @Override public IBinder onBind(Intent intent) { return new Local(); }
+
+    @Override public void onCreate() {
+        fedora = new Fedora(this);
+        bridge = new AndroidBridge(this);
+        history = getSharedPreferences("runtime", MODE_PRIVATE);
+        status = history.getBoolean("active", false) ? "Interrupted - start a new session"
+                : history.getString("status", "Stopped");
+        record(status, false);
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel(CHANNEL, "Linux runtime", NotificationManager.IMPORTANCE_LOW));
+        inspect();
+    }
+
+    void inspect() {
+        worker.execute(() -> {
+            report = Diagnostics.inspect(fedora);
+            String table = Diagnostics.mounts();
+            String release;
+            try {
+                release = fedora.asset("release");
+            } catch (IOException e) {
+                release = e.toString();
+            }
+            String details = release;
+            main.post(() -> {
+                mounts = table;
+                distribution = details;
+            });
+        });
+    }
+
+    private void record(String message, boolean active) {
+        status = message;
+        Log.i("Linoid", message);
+        history.edit().putString("status", message).putBoolean("active", active).apply();
+    }
+
+    private Notification notification() {
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+                PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.mark).setOngoing(true).setContentIntent(open)
+                .setContentTitle("Linoid Core").setContentText(status);
+        if (!INSTALL.equals(mode)) {
+            PendingIntent stop = PendingIntent.getService(this, 0,
+                    new Intent(this, CoreService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(null, "Stop", stop).build());
+        }
+        return builder.build();
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        String action = intent.getAction();
+        if (STOP.equals(action)) {
+            if (mode == null) stopSelf();
+            else stopRuntime();
+            return START_NOT_STICKY;
+        }
+        if (mode != null) return START_NOT_STICKY;
+        session = null;
+        backend = null;
+        selection = "";
+        mode = action;
+        stopping = false;
+        record(INSTALL.equals(mode) ? "Preparing Fedora root" : "Starting " + mode, true);
+        startForeground(1, notification());
+        worker.execute(() -> {
+            try {
+                if (INSTALL.equals(action)) {
+                    fedora.install();
+                    main.post(() -> finish("Fedora root prepared"));
+                    return;
+                }
+                RuntimePolicy.Probe probe = report.probe();
+                RuntimePolicy.Backend selected = probe.choose(STRICT.equals(action));
+                if (selected == RuntimePolicy.Backend.ISOLATED) fedora.install();
+                launch(selected, probe.reason());
+            } catch (IOException | RuntimeException e) {
+                main.post(() -> finish("Failed: " + e.getMessage()));
+            }
+        });
+        return START_NOT_STICKY;
+    }
+
+    private void launch(RuntimePolicy.Backend selected, String reason) {
+        try {
+            boolean isolated = selected == RuntimePolicy.Backend.ISOLATED;
+            Session started = new Session(fedora.start(isolated, bridge.snapshot()));
+            main.post(() -> {
+                backend = selected;
+                selection = reason;
+                attach(started);
+            });
+        } catch (IOException | RuntimeException e) {
+            main.post(() -> finish("Launch failed: " + e.getMessage()));
+        }
+    }
+
+    private void attach(Session started) {
+        if (destroyed) {
+            started.process.destroyForcibly();
+            return;
+        }
+        session = started;
+        Thread output = new Thread(started::readOutput, "fedora-output");
+        Thread events = new Thread(started::readEvents, "supervisor-events");
+        output.start();
+        events.start();
+        new Thread(() -> {
+            try {
+                int code = started.process.waitFor();
+                output.join(500);
+                events.join(500);
+                main.post(() -> {
+                    if (destroyed) return;
+                    if (stopping) finish("Stopped");
+                    else if (RuntimePolicy.canRetry(backend, STRICT.equals(mode), started.ready, code)) {
+                        String reason = "Isolation setup failed (" + code + "): " + started.log().trim();
+                        record("Starting native console", true);
+                        session = null;
+                        worker.execute(() -> launch(RuntimePolicy.Backend.CONSOLE, reason));
+                    } else if (!started.ready && code == 159) finish("Host rejected a system call (SIGSYS)");
+                    else if (!started.ready) finish("Startup failed (" + code + ") - see Logs");
+                    else finish("Shell exited (" + code + ")");
+                });
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "supervisor-wait").start();
+        if (stopping) shutdown(started);
+        else checkStartup(started, 100);
+    }
+
+    private void checkStartup(Session started, int remaining) {
+        if (destroyed || stopping || session != started || mode == null) return;
+        if (started.ready) {
+            record(backend == RuntimePolicy.Backend.ISOLATED ? "Running - isolated" : "Running - native console", true);
+            startForeground(1, notification());
+            send("P");
+        } else if (remaining == 0) {
+            started.process.destroyForcibly();
+        } else {
+            main.postDelayed(() -> checkStartup(started, remaining - 1), 100);
+        }
+    }
+
+    void send(String line) {
+        Session target = session;
+        if (target != null && target.ready && mode != null && !stopping && Session.valid(line)) {
+            worker.execute(() -> target.send(line));
+        }
+    }
+
+    void launchWorkload(Workload item) {
+        if (backend != RuntimePolicy.Backend.ISOLATED || session == null || !session.ready
+                || session.jobs().containsValue(item.executable())) return;
+        send("R" + item.executable());
+    }
+
+    void stopRuntime() {
+        if (mode == null || stopping || INSTALL.equals(mode)) return;
+        stopping = true;
+        record("Stopping", true);
+        if (session != null) shutdown(session);
+    }
+
+    private void shutdown(Session target) {
+        worker.execute(() -> target.send("Q"));
+        main.postDelayed(() -> {
+            if (target.process.isAlive()) target.process.destroyForcibly();
+        }, 2500);
+    }
+
+    private void finish(String message) {
+        if (destroyed) return;
+        mode = null;
+        record(message, false);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    @Override public void onDestroy() {
+        destroyed = true;
+        if (session != null && session.process.isAlive()) shutdown(session);
+        worker.shutdown();
+        super.onDestroy();
+    }
+}
