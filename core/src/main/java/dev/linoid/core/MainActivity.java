@@ -2,22 +2,29 @@ package dev.linoid.core;
 
 import static dev.linoid.core.Ui.*;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 import androidx.core.view.ViewCompat;
@@ -32,6 +39,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     enum Page {
         OVERVIEW("Overview", Icon.HOME), TERMINAL("Terminal", Icon.TERMINAL),
+        SESSIONS("Sessions", Icon.SESSIONS),
         FILES("Filesystem", Icon.FILES), STORAGE("Storage", Icon.STORAGE),
         PROCESSES("Processes", Icon.ACTIVITY), SERVICES("Services", Icon.SERVICES),
         APPS("Applications", Icon.APPS), PACKAGES("Packages", Icon.PACKAGE),
@@ -60,7 +68,13 @@ public final class MainActivity extends Activity {
     AndroidAccess access;
     String draft = "";
     private boolean resumed;
+    private AudioBridge microphoneRequest;
+    private static final int REQUEST_MIC = 32;
     private boolean attempted;
+    private String shortcutId;
+    private AppCatalog.Item pendingApp;
+    private long launchDeadline;
+    private boolean waitingForDisplay;
     private int ticks;
     Ui ui;
     CoreService core;
@@ -80,10 +94,12 @@ public final class MainActivity extends Activity {
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             core = ((CoreService.Local) binder).service();
+            core.graphics.visible(true);
             if (core.running()) core.scanStorage();
             transfers.resume();
             maybeStart();
             render();
+            handleShortcut();
             main.removeCallbacks(tick);
             tick.run();
         }
@@ -101,6 +117,8 @@ public final class MainActivity extends Activity {
             if (core.running() && (stack.peek() == Page.PROCESSES || stack.peek() == Page.PROCESS || stack.peek() == Page.OVERVIEW)
                     && ticks++ % prefs.getInt("interval", 2) == 0) core.send("P");
             if (refresh != null) refresh.run();
+            if (pendingApp != null) launchPending();
+            else if (resumed && !setup && core.running()) core.shortcuts.offerNext(MainActivity.this);
             main.postDelayed(this, 1000);
         }
     };
@@ -127,6 +145,7 @@ public final class MainActivity extends Activity {
             draft = state.getString("draft", "");
         }
         if (stack.isEmpty()) stack.push(Page.OVERVIEW);
+        if (state == null) shortcutId = AppShortcuts.target(this, getIntent());
         inset = ui.column();
         inset.setBackgroundColor(PAPER);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -205,13 +224,121 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         maybeStart();
+        handleShortcut();
         if (access != null) access.refresh();
         if (core != null && core.running()) core.scanStorage();
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        shortcutId = AppShortcuts.target(this, intent);
+        handleShortcut();
+    }
+
+    private void handleShortcut() {
+        if (!resumed || core == null || shortcutId == null || core.username().isEmpty()) return;
+        String id = shortcutId;
+        shortcutId = null;
+        CoreService owner = core;
+        files.execute(() -> {
+            var item = new AppCatalog(owner.fedora.root, owner.username()).find(id);
+            runOnUiThread(() -> {
+                if (owner != core || !resumed) return;
+                if (item == null || !item.launchable()) {
+                    Toast.makeText(this, "App no longer available", Toast.LENGTH_SHORT).show();
+                    owner.shortcuts.refresh();
+                } else {
+                    owner.shortcuts.used(id);
+                    openApplication(item);
+                }
+            });
+        });
+    }
+
+    void openApplication(AppCatalog.Item item) {
+        pendingApp = null;
+        if (item == AppCatalog.FILES) {
+            location = shortcut = "";
+            if (stack.peek() == Page.FILES) render();
+            else navigate(Page.FILES);
+            return;
+        }
+        if (core.mode == null) start(core.username());
+        if (item == AppCatalog.TERMINAL) {
+            navigate(Page.TERMINAL);
+            return;
+        }
+        pendingApp = item;
+        waitingForDisplay = false;
+        launchDeadline = SystemClock.elapsedRealtime() + 15000;
+        launchPending();
+    }
+
+    private void launchPending() {
+        if (!resumed || core == null) return;
+        if (core.running()) {
+            if (core.backend == RuntimePolicy.Backend.ISOLATED || core.graphics.running()) {
+                var item = pendingApp;
+                pendingApp = null;
+                core.launchWorkload(item.desktop().workload());
+                return;
+            }
+            if (!waitingForDisplay) {
+                core.graphics.start();
+                waitingForDisplay = true;
+            }
+            if (!core.graphics.active()) {
+                pendingApp = null;
+                navigate(Page.SESSIONS);
+                return;
+            }
+        }
+        if (SystemClock.elapsedRealtime() >= launchDeadline) {
+            pendingApp = null;
+            Toast.makeText(this, "Could not start the app", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == REQUEST_MIC) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) enableMicrophone();
+            else microphoneRequest = null;
+        }
         if (access != null) access.refresh();
+    }
+
+    void toggleMicrophone() {
+        if (core == null || core.audio == null || !core.audio.ready) return;
+        if (core.audio.enabled) {
+            core.disableMicrophone();
+            return;
+        }
+        AudioBridge target = core.audio;
+        new AlertDialog.Builder(this).setTitle("Enable microphone for Fedora?")
+                .setMessage("All apps in this Fedora session can request audio, including in the background. "
+                        + "Mute it in Sessions or the Linoid notification.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Enable", (dialog, button) -> {
+                    if (core == null || core.audio != target) return;
+                    microphoneRequest = target;
+                    String permission = Manifest.permission.RECORD_AUDIO;
+                    if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) enableMicrophone();
+                    else if (prefs.getBoolean("askedMic", false) && !shouldShowRequestPermissionRationale(permission)) {
+                        microphoneRequest = null;
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    } else {
+                        prefs.edit().putBoolean("askedMic", true).apply();
+                        requestPermissions(new String[]{permission}, REQUEST_MIC);
+                    }
+                }).show();
+    }
+
+    private void enableMicrophone() {
+        if (core != null && core.audio == microphoneRequest && !core.enableMicrophone())
+            Toast.makeText(this, "Microphone unavailable", Toast.LENGTH_SHORT).show();
+        microphoneRequest = null;
     }
 
     @Override protected void onPause() {
@@ -220,6 +347,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        pendingApp = null;
+        if (core != null) core.graphics.visible(false);
         main.removeCallbacks(tick);
         dispose();
         unbindService(connection);
@@ -236,7 +365,7 @@ public final class MainActivity extends Activity {
     private void maybeStart() {
         if (attempted || !resumed || core == null) return;
         attempted = true;
-        if (!setup && !core.username().isEmpty() && core.mode == null && !core.paused()
+        if (shortcutId == null && !setup && !core.username().isEmpty() && core.mode == null && !core.paused()
                 && prefs.getBoolean("auto", true)) toggle();
     }
 
@@ -318,7 +447,7 @@ public final class MainActivity extends Activity {
         ui.space(brand, 12);
         LinearLayout identity = ui.column();
         brand.addView(identity);
-        ui.text(identity, "Linoid Core", 19, INK, true);
+        ui.text(identity, getString(R.string.app_name), 19, INK, true);
         ui.single(ui.text(identity, core.username() + "@fedora", 13, SUB, false));
         menu.addView(brand);
         Page section = switch (active) {
@@ -330,7 +459,7 @@ public final class MainActivity extends Activity {
             default -> active;
         };
         for (Page page : new Page[]{Page.OVERVIEW, Page.TERMINAL, Page.FILES, Page.STORAGE,
-                Page.APPS, Page.PACKAGES, Page.PROCESSES, Page.SERVICES, Page.DIAGNOSTICS, Page.SETTINGS}) {
+                Page.APPS, Page.PACKAGES, Page.SESSIONS, Page.PROCESSES, Page.SERVICES, Page.DIAGNOSTICS, Page.SETTINGS}) {
             if (page == Page.OVERVIEW) ui.title(menu, "WORKSPACE");
             if (page == Page.PROCESSES) ui.title(menu, "SYSTEM");
             LinearLayout row = ui.row();
@@ -382,6 +511,7 @@ public final class MainActivity extends Activity {
             ui.tool(header, Icon.FONT, "Terminal display", ink, () -> terminal.displayOptions(header));
             ui.tool(header, Icon.KEYBOARD, "Toggle keyboard", ink, () -> terminal.toggleKeyboard());
         }
+        if (page == Page.APPS) ui.tool(header, Icon.REFRESH, "Refresh applications", this::render);
         if (page == Page.OVERVIEW) ui.tool(header, Icon.SETTINGS, "Settings", () -> navigate(Page.SETTINGS));
         else ui.tool(header, Icon.MENU, "Menu", ink, openMenu);
         frame.addView(header, -1, -2);
@@ -398,6 +528,7 @@ public final class MainActivity extends Activity {
                 refresh = browser::refresh;
             }
             case STORAGE -> new StoragePane(this, ui.content(panel));
+            case SESSIONS -> new SessionsPane(this, ui.content(panel));
             case PACKAGES -> new PackagesPane(this, panel);
             case ACCESS -> access = new AndroidAccess(this, ui.content(panel));
             case OVERVIEW -> new Dashboard(this, ui.content(panel));

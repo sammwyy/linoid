@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="dev.linoid.compositor.DISPLAY" android:protectionLevel="signature"/>
+    <queries><package android:name="dev.linoid.core"/></queries>
+    <application android:allowBackup="false" android:fullBackupContent="false" android:label="Linoid Compositor"
+        android:icon="@drawable/mark" android:dataExtractionRules="@xml/backup"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <service android:name=".DisplayService" android:exported="true"
+            android:permission="dev.linoid.compositor.DISPLAY"/>
+        <activity android:name=".WindowActivity" android:exported="false"
+            android:documentLaunchMode="intoExisting" android:resizeableActivity="true"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize"/>
+    </application>
+</manifest>

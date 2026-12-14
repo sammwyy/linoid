@@ -7,7 +7,7 @@ export CURL_CA_BUNDLE="$LINOID_ROOT/etc/pki/ca-trust/extracted/pem/tls-ca-bundle
 export SSL_CERT_FILE="$CURL_CA_BUNDLE"
 export BASH_ENV="$CONSOLE_RC"
 if [[ -n ${LINOID_PATHS:-} && -z ${LINOID_PATH_READY:-} ]]; then
-    export PATH="$LIBS/bin:$LINOID_ROOT/opt/linoid/bin:$LINOID_ROOT/usr/local/bin:$LINOID_ROOT/usr/bin"
+    export PATH="$LIBS/bin:$LINOID_ROOT/usr/local/bin:$LINOID_ROOT/usr/bin:$LINOID_ROOT/opt/linoid/bin"
     export LINOID_PATH_READY=1
 fi
 export LS_COLORS='di=01;34:ln=01;36:ex=01;32:or=01;31:*.rpm=01;35:*.gz=01;33:*.zip=01;33'
@@ -24,7 +24,7 @@ __linux_elf() {
         preload="${preload:+$preload:}$LINOID_PATHS"
     fi
     if [[ -n $preload ]]; then opts+=(--preload "$preload"); fi
-    "$LOADER" --library-path "$LIBS:$LINOID_ROOT/usr/lib64:$LINOID_ROOT/opt/linoid/lib64:$LINOID_ROOT/opt/linoid/lib" \
+    "$LOADER" --library-path "${LINOID_LIBRARIES:-$LIBS:$LINOID_ROOT/usr/lib64:$LINOID_ROOT/opt/linoid/lib64:$LINOID_ROOT/opt/linoid/lib}" \
         "${opts[@]}" --argv0 "$name" "$binary" "$@"
 }
 
@@ -37,8 +37,8 @@ run() {
         /*) binary="$LINOID_ROOT$name" ;;
         */*) binary="$PWD/$name" ;;
         *)
-            binary="$LINOID_ROOT/opt/linoid/bin/$name"
-            [[ -f $binary ]] || binary="$LINOID_ROOT/usr/bin/$name"
+            binary="$LINOID_ROOT/usr/bin/$name"
+            [[ -f $binary ]] || binary="$LINOID_ROOT/opt/linoid/bin/$name"
             ;;
     esac
     if [[ ! -f $binary ]]; then
@@ -118,13 +118,18 @@ rpm() {
     local flag=$1 package
     case "$flag" in
         --version|-qa) [[ $# == 1 ]] || return 2 ;;
+        -qf)
+            (( $# > 1 )) || return 2
+            for package in "${@:2}"; do
+                [[ $package == /* ]] || return 2
+            done ;;
         -q|-qi|-ql)
             (( $# > 1 )) || return 2
             for package in "${@:2}"; do
                 [[ $package =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$ ]] || return 2
             done
             ;;
-        *) echo 'Compatibility console: rpm --version, -qa, -q, -qi or -ql only.' >&2; return 2 ;;
+        *) echo 'Compatibility console: rpm --version, -qa, -q, -qf, -qi or -ql only.' >&2; return 2 ;;
     esac
     __fedora rpm --dbpath "$LINOID_ROOT/usr/lib/sysimage/rpm" "$@"
 }

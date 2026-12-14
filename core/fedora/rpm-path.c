@@ -2,23 +2,64 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 extern int __openat_2(int, const char *, int);
 
-// RPM 6 ensureDir walks every ancestor with the fortified, no-mode openat64.
-// App storage has search-only parents. O_PATH permits traversal, not listing
-// or modifying their contents. Never change the semantics for regular files.
+// RPM 6 starts each payload directory walk with openat(-1, "/", ...).
+// Anchor that descriptor in Fedora, without changing RPM's file names.
 int __openat64_2(int dirfd, const char *path, int flags) {
-    int fd = __openat_2(dirfd, path, flags);
-    if (fd < 0 && errno == EACCES && flags == (O_RDONLY | O_NOFOLLOW)) {
-        fd = openat(dirfd, path, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        if (fd < 0) errno = EACCES;
+    if (!strcmp(path, "/")) {
+        const char *root = getenv("LINOID_PHYSICAL_ROOT");
+        if (!root || root[0] != '/' || !root[1]) { errno = EINVAL; return -1; }
+        path = root;
     }
+    int fd = __openat_2(dirfd, path, flags);
+    // Do not let RPM retry a symlink without O_NOFOLLOW on a shared UID.
+    if (fd < 0 && errno == ELOOP && (flags & O_NOFOLLOW)) errno = ENOTDIR;
     return fd;
+}
+
+int symlinkat(const char *target, int dirfd, const char *name) {
+    __typeof__(&symlinkat) create = dlsym(RTLD_NEXT, "symlinkat");
+    if (*target != '/') return create(target, dirfd, name);
+    // Keep guest-absolute links usable even if the image is later moved
+    // or opened from the isolated backend.
+    const char *root = getenv("LINOID_PHYSICAL_ROOT");
+    char proc[64], dir[PATH_MAX], path[PATH_MAX];
+    snprintf(proc, sizeof(proc), "/proc/self/fd/%d", dirfd);
+    ssize_t n = readlink(proc, dir, sizeof(dir));
+    if (n < 0) return -1;
+    if (!root || (size_t)n >= sizeof(dir) || (size_t)n <= strlen(root)
+            || memcmp(dir, root, strlen(root)) || dir[strlen(root)] != '/') {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t used = 0, len = strlen(target);
+    for (size_t i = strlen(root); i < (size_t)n; ++i) {
+        if (dir[i] != '/') continue;
+        if (used + 3 + len > sizeof(path)) { errno = ENAMETOOLONG; return -1; }
+        memcpy(path + used, "../", 3);
+        used += 3;
+    }
+    memcpy(path + used, target + 1, len);
+    return create(path, dirfd, name);
+}
+
+// The real owner is always the app UID. Do not materialize set-id bits.
+int fchmod(int fd, mode_t mode) {
+    __typeof__(&fchmod) set = dlsym(RTLD_NEXT, "fchmod");
+    return set(fd, mode & ~(S_ISUID | S_ISGID));
+}
+
+int fchmodat(int fd, const char *path, mode_t mode, int flags) {
+    __typeof__(&fchmodat) set = dlsym(RTLD_NEXT, "fchmodat");
+    return set(fd, path, mode & ~(S_ISUID | S_ISGID), flags);
 }
 
 // RPM 6 creates a whole group of temporary links before unpacking the

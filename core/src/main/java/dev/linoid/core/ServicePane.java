@@ -48,7 +48,6 @@ final class ServicePane {
             body.addView(tools);
             ui.expand(ui.text(tools, unit == null ? "All services" : unit, 16, INK, true));
             ui.tool(tools, Icon.REFRESH, "Refresh journal", () -> request(null));
-            ui.text(body, "Last 40 entries, newest first", 13, SUB, false);
             ui.space(body, 12);
         }
         notice = ui.text(body, "Loading...", 14, SUB, false);
@@ -146,9 +145,7 @@ final class ServicePane {
     private void list(List<ServiceUnit> items) {
         if (items.isEmpty()) {
             LinearLayout empty = ui.card(content);
-            ui.text(empty, "No user services yet", 18, INK, true);
-            ui.space(empty, 8);
-            ui.text(empty, "Add a .service file in the unit folder, then reload to see it here.", 14, SUB, false);
+            ui.text(empty, "No services", 18, INK, true);
             ui.space(empty, 15);
             ui.button(empty, "Open unit folder", PALE, TEAL, this::files);
             return;
@@ -205,7 +202,7 @@ final class ServicePane {
 
     private void details(Map<String, String> fields) {
         if (!ServiceUnit.valid(unit) || !unit.equals(fields.get("Id")) || !fields.containsKey("ActiveState")) {
-            ui.text(ui.card(content), "Service information unavailable. Reload the list to check the unit file.", 14, RED, false);
+            ui.text(ui.card(content), "Service unavailable", 14, RED, false);
             return;
         }
         ServiceUnit item = new ServiceUnit(unit, fields.getOrDefault("LoadState", ""), fields.get("ActiveState"),
@@ -236,7 +233,6 @@ final class ServicePane {
                 ui.expand(ui.button(actions, "Stop", ROSE, RED, () -> request("stop")));
             } else ui.expand(ui.button(actions, "Start", TEAL, WHITE, () -> request("start")));
         }
-        ui.title(content, "SESSION");
         LinearLayout info = ui.group(content);
         String pid = fields.getOrDefault("MainPID", "0");
         if (!pid.equals("0")) pair(info, "Process ID", pid);
@@ -251,11 +247,11 @@ final class ServicePane {
             ui.text(text, enabled ? "Enabled" : "Disabled", 13, enabled ? TEAL : SUB, false);
             ui.button(row, enabled ? "Disable" : "Enable", PAPER, TEAL, () -> request(enabled ? "disable" : "enable"));
         }
-        ui.entry(info, Icon.LOGS, "View journal", "Recent output and events", this::journal);
+        ui.entry(info, Icon.LOGS, "View journal", "", this::journal);
         ui.title(content, "CONFIGURATION");
         LinearLayout config = ui.group(content);
         ui.entry(config, Icon.FILES, "Unit folder", "~/.config/systemd/user/" + unit, this::files);
-        ui.entry(config, Icon.REFRESH, "Reload unit files", "Read changes without restarting", () -> request("daemon-reload"));
+        ui.entry(config, Icon.REFRESH, "Reload unit files", "", () -> request("daemon-reload"));
     }
 
     private void pair(LinearLayout group, String label, String value) {

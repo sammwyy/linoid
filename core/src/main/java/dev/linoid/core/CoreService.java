@@ -1,5 +1,6 @@
 package dev.linoid.core;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -10,6 +11,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -27,6 +30,7 @@ import java.util.concurrent.Executors;
 public final class CoreService extends Service {
     static final String STRICT = "strict", AUTO = "auto", STOP = "stop";
     private static final String CHANNEL = "runtime";
+    private static final String MUTE = "mute";
     final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private SharedPreferences history;
@@ -35,6 +39,10 @@ public final class CoreService extends Service {
     long startedAt;
     Fedora fedora;
     PackageJobs packages;
+    AppShortcuts shortcuts;
+    final GraphicsSession graphics = new GraphicsSession(this);
+    AudioBridge audio;
+    private boolean microphone;
     private String pendingFinish;
     AndroidBridge bridge;
     AndroidStorage storage;
@@ -89,6 +97,8 @@ public final class CoreService extends Service {
         storage = new AndroidStorage(this, fedora.root);
         watchVolumes();
         history = getSharedPreferences("runtime", MODE_PRIVATE);
+        shortcuts = new AppShortcuts(this);
+        shortcuts.refresh();
         status = history.getBoolean("active", false) ? "Interrupted - start a new session"
                 : history.getString("status", "Stopped");
         record(status, false);
@@ -126,11 +136,53 @@ public final class CoreService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.mark).setOngoing(true).setContentIntent(open)
-                .setContentTitle("Linoid Core").setContentText(status);
+                .setContentTitle(getString(R.string.app_name)).setContentText(status);
+        if (microphone) {
+            builder.setContentText("Microphone enabled for Fedora");
+            PendingIntent mute = PendingIntent.getService(this, 0,
+                    new Intent(this, CoreService.class).setAction(MUTE), PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(null, "Mute microphone", mute).build());
+        }
         PendingIntent stop = PendingIntent.getService(this, 0,
                 new Intent(this, CoreService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         builder.addAction(new Notification.Action.Builder(null, "Stop", stop).build());
         return builder.build();
+    }
+
+    private void foreground() {
+        int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+        if (Build.VERSION.SDK_INT >= 34) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+        if (Build.VERSION.SDK_INT >= 30 && microphone) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+        startForeground(1, notification(), types);
+    }
+
+    boolean enableMicrophone() {
+        if (!running() || audio == null || !audio.ready
+                || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false;
+        microphone = true;
+        try {
+            // Promote while the permission-granting Activity is visible.
+            foreground();
+            audio.enabled = true;
+            return true;
+        } catch (SecurityException | IllegalStateException denied) {
+            microphone = false;
+            Log.w("Linoid", "Microphone access denied", denied);
+            return false;
+        }
+    }
+
+    void disableMicrophone() {
+        if (audio != null) audio.enabled = false;
+        if (!microphone) return;
+        microphone = false;
+        if (mode != null && !destroyed) foreground();
+    }
+
+    private void stopAudio() {
+        disableMicrophone();
+        if (audio != null) audio.close();
+        audio = null;
     }
 
     boolean paused() { return history.getBoolean("paused", false); }
@@ -145,6 +197,11 @@ public final class CoreService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent.getAction();
+        if (MUTE.equals(action)) {
+            disableMicrophone();
+            if (mode == null) stopSelf();
+            return START_NOT_STICKY;
+        }
         if (STOP.equals(action)) {
             if (mode == null) stopSelf();
             else stopRuntime();
@@ -166,7 +223,7 @@ public final class CoreService extends Service {
         mode = action;
         stopping = false;
         record(fedora.installed() ? "Starting" : "Preparing Fedora", true);
-        startForeground(1, notification());
+        foreground();
         worker.execute(() -> {
             try {
                 fedora.install();
@@ -197,6 +254,7 @@ public final class CoreService extends Service {
                 }
             }
             var environment = bridge.snapshot();
+            if (!isolated && graphics.installed()) environment.put("LINOID_KEEP_RUNTIME", "1");
             environment.put("LINOID_SHARED", "/" + AndroidStorage.SHARED);
             if (!isolated) {
                 for (var volume : storage.volumes) {
@@ -222,6 +280,10 @@ public final class CoreService extends Service {
             return;
         }
         session = started;
+        if (!stopping && backend == RuntimePolicy.Backend.CONSOLE) {
+            audio = new AudioBridge(this);
+            audio.start();
+        }
         packages = backend == RuntimePolicy.Backend.CONSOLE ? new PackageJobs(this, fedora) : null;
         Thread output = new Thread(started::readOutput, "fedora-output");
         Thread events = new Thread(started::readEvents, "supervisor-events");
@@ -256,9 +318,11 @@ public final class CoreService extends Service {
         if (destroyed || stopping || session != started || mode == null) return;
         if (started.ready) {
             history.edit().putString("profile", profile.name()).apply();
+            shortcuts.refresh();
             startedAt = SystemClock.elapsedRealtime();
             record(backend == RuntimePolicy.Backend.ISOLATED ? "Running - isolated" : "Running - Compatibility Mode / Not isolated", true);
-            startForeground(1, notification());
+            foreground();
+            if (backend == RuntimePolicy.Backend.CONSOLE && graphics.autostart()) graphics.start();
             send("P");
         } else if (remaining == 0) {
             started.process.destroyForcibly();
@@ -282,6 +346,10 @@ public final class CoreService extends Service {
     }
 
     void launchWorkload(Workload item) {
+        if (backend == RuntimePolicy.Backend.CONSOLE && graphics.running() && item.executable().startsWith("/usr/bin/")) {
+            graphics.launch(item.executable().substring("/usr/bin/".length()));
+            return;
+        }
         if (backend != RuntimePolicy.Backend.ISOLATED || session == null || !session.ready
                 || session.jobs().containsValue(item.executable())) return;
         send("R" + item.executable());
@@ -291,9 +359,11 @@ public final class CoreService extends Service {
         if (mode == null || stopping) return;
         history.edit().putBoolean("paused", true).apply();
         stopping = true;
+        stopAudio();
+        graphics.stop();
         if (packages != null && packages.active != null) {
             record("Stopping after package operation", true);
-            startForeground(1, notification());
+            foreground();
             return;
         }
         record("Stopping", true);
@@ -316,12 +386,14 @@ public final class CoreService extends Service {
     }
 
     private void finish(String message) {
+        stopAudio();
         if (packages != null && packages.active != null) {
             pendingFinish = message;
             record("Waiting for package operation", true);
             return;
         }
         packages = null;
+        graphics.stop();
         storage.direct = false;
         bridge.stopResolver();
         if (destroyed) return;
@@ -333,10 +405,15 @@ public final class CoreService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        shortcuts.close();
+        stopAudio();
+        graphics.stop();
         stopWatchingVolumes.run();
         bridge.stopResolver();
         if (session != null && session.process.isAlive()) shutdown(session);
         worker.shutdown();
         super.onDestroy();
     }
+
+    void background(Runnable work) { worker.execute(work); }
 }

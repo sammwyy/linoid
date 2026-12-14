@@ -97,8 +97,27 @@ static int launch(const struct launch *op, const char *file, bool search, char *
     } else if (n >= 4 && !memcmp(header, "\177ELF", 4)) {
         char library[PATH_MAX * 4], preload[PATH_MAX * 2];
         const char *nss = getenv("LINOID_NSS");
-        int length = snprintf(library, sizeof(library), "%s:%s/usr/lib64:%s/opt/linoid/lib64:%s/opt/linoid/lib",
-                              libs, root, root, root);
+        const char *configured = getenv("LINOID_LIBRARIES");
+        // --library-path replaces LD_LIBRARY_PATH. Keep private libraries
+        // supplied by the parent for a child (e.g. Firefox's sandbox).
+        const char *extra = NULL;
+        for (size_t j = 0; env && env[j]; ++j) {
+            if (!strncmp(env[j], "LD_LIBRARY_PATH=", 16)) {
+                extra = env[j] + 16;
+                break;
+            }
+        }
+        int length = configured ? snprintf(library, sizeof(library), "%s", configured)
+                : snprintf(library, sizeof(library), "%s:%s/usr/lib64:%s/opt/linoid/lib64:%s/opt/linoid/lib",
+                           libs, root, root, root);
+        if (extra && *extra && (size_t)length < sizeof(library)) {
+            if (strlen(extra) + (size_t)length + 2 > sizeof(library)) {
+                free(command);
+                return ENAMETOOLONG;
+            }
+            library[length++] = ':';
+            strcpy(library + length, extra);
+        }
         int size = snprintf(preload, sizeof(preload), "%s%s%s", paths, nss ? ":" : "", nss ?: "");
         if ((size_t)length >= sizeof(library) || (size_t)size >= sizeof(preload)) {
             free(command);

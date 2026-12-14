@@ -15,7 +15,7 @@ set -eu
 root=$PWD/files/fedora44
 libs=$PWD/cache/console-libs
 payload=$(dirname "$(readlink "$libs/libc.so.6")")
-test -f "$root/opt/linoid/bin/htop" || { echo 'Install htop first' >&2; exit 1; }
+test -f "$root/usr/bin/htop" || test -f "$root/opt/linoid/bin/htop" || { echo 'Install htop first' >&2; exit 1; }
 test -f "$libs/console.rc" || { echo 'Start Core first' >&2; exit 1; }
 # Android's install path may contain '=' which toybox env treats as an assignment.
 cd "$payload"

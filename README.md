@@ -13,7 +13,7 @@ See [validation](docs/validation.md) for actual device and emulator results.
 
 ## Using Core
 
-Open **Linoid Core**, choose a Linux profile name, tap **Continue**, review
+Open **Linoid**, choose a Linux profile name, tap **Continue**, review
 **Android access** and tap **Set up and start**. No optional grant is needed.
 Fedora is bundled with the APK. Setup reuses an existing image or extracts
 it offline. A profile selects the prompt and `/home/<name>`, not a separate
@@ -53,16 +53,19 @@ No active shell, command or service migrates between modes.
   inspect a job or request termination. **Filesystem** opens at `/`. Tap the magnifier to filter the
   directory, `+` to create a file or folder, and a file to preview it.
   The browser does not follow arbitrary symbolic links.
-- **Applications** shows visible `.desktop` entries, not a list of binaries.
-  It scans `~/.local/share/applications` followed by the `applications`
-  directories under `/usr/local/share`, `/opt/linoid/share` and `/usr/share`.
-  Tap a launcher to inspect its path and command. Only simple executables
-  can be launched in an isolated session. A display server is not included.
+- **Applications** lists Terminal, Files and visible XDG desktop applications.
+  Tap to open one or use the home-plus icon to pin it to your Android home
+  screen. Hold a Fedora entry for its command and folder. Arbitrary arguments,
+  terminal-only desktop entries and D-Bus-only activation are not supported.
+- **Sessions** opens the terminal, starts or stops Wayland and brings
+  existing windows to the foreground. Graphical sessions require the
+  separately installed Linoid Compositor and compatibility mode.
 - **Packages** manages DNF in compatibility mode. **Services** manages
   user units. **Diagnostics** groups the runtime logs, Fedora release,
   kernel capabilities, Android environment and raw mount table.
 - Leave the activity to keep a running session in a foreground service.
-  **Stop** pauses startup across launches until **Start**. Configure
+  **Stop** pauses automatic startup. Opening Terminal or a supported app
+  explicitly starts Fedora again. Configure
   **Start on open** in Settings. Android may stop the app; closing
   the UI is not a guarantee of persistence. There is no automatic boot start.
 
@@ -86,7 +89,7 @@ disable the terminal or offline setup.
   app-specific data when you uninstall.
 - `/mnt/android/shared` (`$LINOID_SHARED`) is the **Linoid** location in
   Android's document picker. Compatible editors can open and save the same
-  files, even while Bash is stopped. **Import file** creates a separate
+  files, even while Bash is stopped. **Copy to shared folder** creates a separate
   copy here, **Save folder** remembers a picker location, and **Export**
   in a file preview saves a copy to a destination you choose.
 - **All files access** is optional special access on Android 11+.
@@ -168,8 +171,70 @@ journals under `~/.local/state/linoid`. Logs can contain sensitive output.
 This is not a full booted systemd, system bus or journald daemon. No host
 unit management, timers, sockets, cgroups, dependency ordering, logind or
 privileged service setup. Use foreground processes, not self-daemonizing
-services. Closing the UI leaves the session running; exiting Bash or
-stopping Core also stops the manager.
+services. Closing the UI leaves the session running. A clean Bash exit
+reopens the shell in compatibility mode. Stop Core to end the session.
+
+## Android shortcuts
+
+**Settings > Launcher** controls two independent features:
+
+- **Show shortcuts on long press** publishes Terminal, Files and as many
+  supported Fedora apps as Android allows. Hold the Linoid icon to see them.
+  Turning this off does not remove pinned shortcuts.
+- **Ask to pin new apps** is off by default. Enable it to request a home
+  screen shortcut for each newly discovered launcher when Linoid is visible.
+  Android and your home app control confirmation, placement, the penguin
+  badge and label truncation. No third-party launcher APK is required.
+
+Shortcuts use the localized desktop name and look for PNG or SVG icons in
+the profile and Fedora data directories, with a generic fallback. Removing
+an app disables its pinned entry. Restoring the same desktop ID in the same
+profile re-enables it.
+
+## Audio
+
+Compatibility sessions include PulseAudio and an ALSA default device.
+`pactl info`, `paplay`, `parec`, `aplay` and `arecord` work independently
+of Wayland. Android controls playback volume, focus and output routing.
+This is not a native PipeWire, JACK or raw hardware interface.
+
+In **Sessions > Microphone**, enable input and grant Android permission.
+This applies to all apps in that Fedora session, not one app. The bridge
+opens the Android microphone only on demand and supplies silence when off.
+Mute from Sessions or the Linoid notification. Restarting Fedora resets
+the switch. Muting the bridge does not revoke the Android UID's permission;
+use Android app settings to revoke it.
+
+## Wayland windows
+
+Install both APKs signed with the same key. Compositor has no launcher icon.
+Core starts the private session bus independently of Wayland. In **Sessions**,
+turn on **Start with Linoid** or start Wayland manually, then run `linoid-window`
+or use **Diagnostics > Open test window**. Each top-level window is an Android
+task owned by Compositor. The bottom bar toggles the keyboard, rotates just
+this window, minimizes it to Recents or requests close. If an app ignores
+close, tap close again to confirm disconnecting that Wayland client. This
+can close several windows and lose unsaved changes. It does not kill Core.
+
+- Swipe with two fingers to scroll vertically or horizontally in mouse
+  mode. The arrows toggle one-finger scrolling instead of dragging. Taps
+  still click. A scroll does not use up a pending right click.
+- Tap the mouse icon to cycle between left click, right click once
+  (lightning bolt), and locked right click (padlock). Try a right click
+  in `linoid-window` to open its color palette.
+- The hand switches to native multitouch for clients that bind `wl_touch`.
+  Apps then handle gestures themselves, including pinch zoom if supported.
+  Tap the hand again or select the mouse to return to mouse controls.
+  The virtual keyboard works in either mode.
+
+If both apps are in the background, tap the Core notification or select
+the window in **Sessions**. No overlay permission is needed.
+
+The current renderer uses shared memory and CPU composition, not GPU
+passthrough or X11. Not all Wayland protocols, popups, input methods or
+desktop services are implemented. `tools/install-graphics` optionally stages
+a verified Fedora ARM64 GTK 3 / Qt 6 test kit on a provisioned debug device.
+Restart Core to use its Calculator, Analog Clock and `yad` clients.
 
 ## Installing console applications
 
@@ -201,9 +266,10 @@ tree --version
 Core uses Android's network and DNS, Fedora's CA bundle and the official
 Fedora 44 release and updates repositories. Initial metadata can take tens
 of MiB. DNF5 resolves and downloads strong dependencies. The `dnf install`
-shell function checks Fedora 44 signatures and performs an additive,
-relocated RPM transaction under `/opt/linoid`, not a privileged DNF
-transaction. `--assumeno` downloads and checks without installing. For
+shell function checks Fedora 44 signatures and installs into the private
+Fedora tree. Paths such as `/usr/bin`, `/etc/fonts` and `/var/lib` are
+Fedora paths, not Android system directories. Older `/opt/linoid` packages
+remain usable. `--assumeno` downloads and checks without installing. For
 offline installs supply all signed packages together as `./file.rpm`
 arguments in the current directory. `dnf list --installed` reads RPM's
 database; DNF history does not record these RPM transactions.
@@ -213,8 +279,10 @@ database; DNF history does not record these RPM transactions.
 Type the name at the Bash prompt or use `run PROGRAM [ARGS...]`. The
 ARM64 compatibility layer resolves `PATH`, common exec/spawn calls and
 executable shebang scripts for available interpreters. Apps
-requiring system paths outside `/usr`, system scriptlets, privileged
-operations, arbitrary interpreters, hard links or a display may not work.
+requiring system scriptlets, privileged operations, arbitrary interpreters,
+hard links or unsupported display protocols may not work. RPM does not run
+scriptlets, triggers or sysusers; generated caches may be absent. Use
+`rpm -qf /usr/bin/PROGRAM` to check ownership and `dnf check` for dependencies.
 No base upgrades or removal. This is not a general replacement for Fedora
 package management. Do not stop Core during an RPM transaction.
 
@@ -232,16 +300,19 @@ tools 35.0.0 and Android NDK r26d. Set `ANDROID_HOME` to the SDK directory
 and `ANDROID_NDK_HOME` to the NDK directory (default:
 `$ANDROID_HOME/ndk/android-ndk-r26d`). Install the usual GNU build tools
 including GCC, G++, make, gawk, bison, patch, tar, bsdtar, xz, coreutils,
-curl and gettext.
+curl, gettext, wayland-scanner, libxkbcommon, xkeyboard-config, Python
+Pillow and GTK 3's `gtk-update-icon-cache`.
 The first build fetches digest-pinned Fedora Minimal 44, GNU libc 2.43,
 ncurses 6.6, systemd and systemd-shared 259.5 RPMs, xterm.js, esbuild and Bootlin's
 ARM64 cross compiler. Allow several minutes for compilation.
 Subsequent builds reuse the local cache.
 
 ```sh
-./gradlew :core:assembleDebug
+./gradlew :core:assembleDebug :compositor:assembleDebug
 adb devices -l
 tools/device install
+# Optional ARM64 graphics provider
+adb install -r compositor/build/outputs/apk/debug/compositor-debug.apk
 ```
 
 The APK is written to `core/build/outputs/apk/debug/`. The Android project
@@ -261,8 +332,7 @@ Many Android kernels omit these features. Android process policies can also
 limit native software independently of CPU and kernel support. See
 [device validation](docs/validation.md) for the tested configurations.
 The isolated runtime does not provide network access, a full boot process
-or general-purpose package installation. This project does not include a
-desktop or compositor.
+or general-purpose package installation. There is no full desktop shell.
 
 The included Fedora and GNU components retain their upstream licenses.
 The console uses a compatibility build of GNU libc; its source URL, digest,

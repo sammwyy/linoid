@@ -1,5 +1,57 @@
 # Runtime validation
 
+## Android launcher and audio
+
+- After the ARM64 update, the Xiaomi retained Fedora Firefox 162. Android
+  registered Terminal, Files, Analog Clock, Calculator and Firefox as dynamic
+  shortcuts. `pactl` reported the 48 kHz Android sink and microphone source
+  idle with `RECORD_AUDIO` ungranted. No live microphone test was performed.
+- Android 10 Launcher3 pinned Terminal and Files. A cold Terminal launch
+  started Bash; the Files shortcut opened the filesystem at `/`.
+- On the Android 16 Pixel launcher, an XDG fixture for `linoid-window`
+  used a Fedora PNG icon, a single penguin badge and its display name.
+  Launching it both with Fedora running and after Stop opened a Compositor
+  task. Removing and restoring its desktop ID disabled and re-enabled the
+  pinned shortcut. A second entry with an SVG triggered the optional Android
+  pin prompt. Turning off dynamic shortcuts preserved the existing pin.
+- PulseAudio 17 exposed a 48 kHz stereo sink and mono source on both
+  emulators. Playback through `pacat` and ALSA `aplay` produced active
+  Android AudioTracks. With input disabled, one second of 48 kHz mono
+  capture returned 48,000 silent samples. Android 10 denial kept the
+  microphone off. On Android 16, `dumpsys audio` showed MIC acquisition
+  during a permitted `arecord` stream and release on mute before it ended.
+  This checks routing and lifecycle, not physical audio quality or Firefox.
+
+## Fedora packages and Wayland
+
+- On the Xiaomi, a copy of the existing database and Fedora tree accepted
+  the signed 181-RPM Firefox transaction as UID 10549. The live installation
+  retained Firefox 162 and Python 3.14 after an APK update. `dnf check`
+  passed and `rpm -qf /usr/bin/firefox /usr/bin/python3 /etc/fonts/fonts.conf`
+  returned the expected packages. Both relative and guest-absolute
+  fontconfig links resolved inside Fedora. `fc-match` selected Noto Sans.
+- The ARM64 test profile displayed Firefox through the Compositor, using
+  shared buffers and subsurfaces. The first test needed a precomputed GTK
+  window icon cache, now included in Core. GTK may still report missing
+  icons. Browser networking, complete menus and arbitrary image decoding
+  are not covered. No Firefox sandbox preferences were changed.
+- Android 10 and 16 x86-64 emulators installed Cantarell and the fonts
+  filesystem RPMs, resolved the fontconfig link, and retained the files
+  across updates. Run `tools/check-graphics` with both matching debug APKs,
+  a portrait emulator, software keyboard enabled, Wayland running and Core
+  visible. The test checks server decoration negotiation, maximization, a
+  shared frame, pointer input, IME toggling, both orientations and close.
+  It uses the emulator's two virtual touch slots for a vertical scroll
+  and a native two-contact gesture. A horizontal drag checks one-finger
+  scrolling. Button events and the sample client's palette check that
+  secondary click works once or repeatedly, including menu selection
+  and outside dismissal without clicking through.
+- In manual checks, the same client received `suspended=1` on minimize
+  and `suspended=0` on return from Recents on both emulators. Android 16
+  reported 720x1416 in portrait, 720x858 with the IME and 1600x536 in
+  landscape. A non-responsive test client was disconnected after explicit
+  confirmation, removing its task without restarting Compositor.
+
 ## Android compatibility
 
 API 29 is the installation floor for both the APK and NDK supervisor.

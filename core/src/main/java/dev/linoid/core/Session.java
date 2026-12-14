@@ -19,6 +19,8 @@ final class Session {
     private volatile Map<Integer, Task> processes = Collections.emptyMap();
     volatile boolean ready;
     volatile int shell;
+    volatile String tty;
+    volatile String bus = "Unavailable";
     volatile Runnable listener;
 
     Session(Process process) {
@@ -113,6 +115,11 @@ final class Session {
                             event(line);
                             switch (fields[0]) {
                                 case "SHELL" -> shell = Integer.parseInt(fields[1]);
+                                case "BUS" -> bus = fields[1];
+                                case "DISPLAY" -> {
+                                    tty = fields[1];
+                                    ready = true;
+                                }
                                 case "RUN" -> jobs.put(Integer.parseInt(fields[1]), fields[2]);
                                 case "EXIT" -> jobs.remove(Integer.parseInt(fields[1]));
                             }

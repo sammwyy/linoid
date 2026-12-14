@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Install an optional Fedora 44 ARM64 client kit on a provisioned debug device."""
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+repo = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(repo / "protocol"))
+sys.path.insert(0, str(repo / "core/fedora"))
+from package import layer
+from wayland import CACHE, download
+
+base = "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/aarch64/os/Packages"
+manifest = repo / "core/desktop/toolkits.sha256"
+
+
+def fetch(line):
+    sha, name = line.split()
+    return download(f"{base}/{name[0].lower()}/{name}", sha)
+
+
+def run_as(script, **kwargs):
+    subprocess.run(["adb", "shell", "-T", "run-as dev.linoid.core sh -ec " + shlex.quote(script)],
+                   check=True, **kwargs)
+
+
+def build(work):
+    keys = work / "keys"
+    keys.mkdir()
+    key = work / "fedora44.asc"
+    key.write_bytes(subprocess.check_output(["bsdtar", "xOf", layer("arm64"),
+                                            "usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary"]))
+    rpmkeys = ["rpmkeys", "--dbpath", keys]
+    subprocess.run([*rpmkeys, "--import", key], check=True)
+    with ThreadPoolExecutor(5) as pool:
+        rpms = list(pool.map(fetch, manifest.read_text().splitlines()))
+    subprocess.run([*rpmkeys, "--checksig", *rpms], check=True)
+    for rpm in rpms:
+        subprocess.run(["bsdtar", "xf", rpm, "-C", work, "./usr"], check=True)
+
+    usr = work / "usr"
+    kit = work / "kit"
+    for path in ("bin", "lib64", "share/applications"):
+        (kit / path).mkdir(parents=True)
+    for path in ("share/licenses", "share/fonts", "share/glib-2.0/schemas", "share/xkeyboard-config-2"):
+        shutil.copytree(usr / path, kit / path)
+    subprocess.run(["glib-compile-schemas", "--strict", kit / "share/glib-2.0/schemas"], check=True)
+    shutil.copyfile(manifest, kit / manifest.name)
+    for binary, title in (("calculator", "Calculator"), ("analogclock", "Analog Clock")):
+        name = "linoid-" + binary
+        shutil.copy(usr / f"lib64/qt6/examples/widgets/widgets/{binary}/bin/{binary}", kit / "bin" / name)
+        (kit / f"share/applications/{name}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={title}\nComment=Qt 6 / Fedora\nExec={name}\n")
+    shutil.copy(usr / "bin/yad", kit / "bin/yad")
+    for plugin in ("platforms/libqwayland.so", "wayland-shell-integration/libxdg-shell.so"):
+        path = Path("lib64/qt6/plugins") / plugin
+        (kit / path.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copy(usr / path, kit / path)
+
+    # Only ship the selected ELF dependency closure, not system configuration,
+    # RPM scriptlets or unrelated Qt plugins. Core supplies its own base ABI.
+    pending = [p for folder in ("bin", "lib64") for p in (kit / folder).rglob("*") if p.is_file()]
+    while pending:
+        binary = pending.pop()
+        info = subprocess.check_output(["readelf", "-d", binary], text=True)
+        for name in re.findall(r"Shared library: \[([^/]+?)\]", info):
+            source = usr / "lib64" / name
+            dest = kit / "lib64" / name
+            if source.is_file() and not dest.exists():
+                shutil.copy(source, dest)
+                pending.append(dest)
+    archive = work / "clients.tar.gz"
+    with tarfile.open(archive, "w:gz", dereference=True) as tar:
+        tar.add(kit, arcname=".")
+    return archive
+
+
+if __name__ == "__main__":
+    abis = subprocess.check_output(["adb", "shell", "getprop ro.product.cpu.abilist64"], text=True)
+    if "arm64-v8a" not in abis.strip().split(","):
+        sys.exit("The optional graphics kit requires Android ARM64")
+    check = """test -d files/fedora44/usr && test ! -L files/fedora44
+test -d files/fedora44/opt && test ! -L files/fedora44/opt
+cd files/fedora44/opt
+if test -e linoid-graphics || test -L linoid-graphics; then echo 'Graphics directory already exists'; exit 1; fi
+"""
+    run_as(check)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        with build(Path(tmp)).open("rb") as stream:
+            run_as(check + """
+stage=$(mktemp -d .graphics-XXXXXXXX)
+tar xzf - -C "$stage"
+mv -T "$stage" linoid-graphics
+""", stdin=stream)
+    print("Installed /opt/linoid-graphics. Restart Core to activate the kit.")

@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application' version '8.9.1'
+}
+
+def hostTest = providers.gradleProperty('x86Test').isPresent()
+if (hostTest) layout.buildDirectory.set(layout.projectDirectory.dir('build/x86Test'))
+def abi = hostTest ? 'x86_64' : 'arm64-v8a'
+def output = layout.buildDirectory.dir('wayland').get().asFile
+def ndkPath = System.getenv('ANDROID_NDK_HOME') ?: "${System.getenv('ANDROID_HOME')}/ndk/android-ndk-r26d"
+
+android {
+    namespace 'dev.linoid.compositor'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.linoid.compositor'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters abi }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures.aidl = true
+    sourceSets.main {
+        aidl.srcDir rootProject.file('protocol/src/main/aidl')
+        jniLibs.srcDir new File(output, 'lib')
+        assets.srcDir new File(output, 'assets')
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+}
+
+tasks.register('waylandServer', Exec) {
+    inputs.dir file('wayland')
+    inputs.files rootProject.file('protocol/wayland.py'), file("$ndkPath/source.properties")
+    outputs.dir output
+    commandLine 'python3', file('wayland/build.py'), ndkPath, abi, output
+}
+tasks.named('preBuild') { dependsOn 'waylandServer' }

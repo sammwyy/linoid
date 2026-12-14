@@ -5,6 +5,8 @@ import static org.junit.Assert.assertNull;
 
 import org.junit.Test;
 
+import java.util.Locale;
+
 public class WorkloadTest {
     private static final String HEADER = "[Desktop Entry]\nName=Editor\nType=Application\n";
 
@@ -28,5 +30,19 @@ public class WorkloadTest {
         assertNull(item.workload());
         assertNull(DesktopEntry.parse("demo.desktop", HEADER + "NoDisplay=true\nExec=edit"));
         assertNull(DesktopEntry.parse("demo.desktop", HEADER + "Terminal=true\nExec=edit").workload());
+    }
+
+    @Test public void shortcutUsesLocalizedNameAndStableDesktopId() {
+        String text = HEADER + "Name[es]=Editor de texto\nName[es_AR]=Notas\nIcon=editor\nExec=edit %u\n"
+                + "[Desktop Action New]\nName=New document\nIcon=other\nExec=edit --new\n";
+        var user = DesktopEntry.parse("home/alex/.local/share/applications/tools/edit.desktop", text,
+                Locale.forLanguageTag("es-AR"));
+        var system = DesktopEntry.parse("usr/share/applications/tools-edit.desktop", text, Locale.forLanguageTag("es-MX"));
+        assertEquals("Notas", user.name());
+        assertEquals("Editor de texto", system.name());
+        assertEquals("editor", user.icon());
+        assertEquals("tools-edit.desktop", user.id());
+        assertEquals(user.id(), system.id());
+        assertEquals("/usr/bin/edit", user.workload().executable());
     }
 }

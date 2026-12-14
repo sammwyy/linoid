@@ -106,6 +106,8 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     sudo.chmod(0o755)
     group = root / "etc/group"
     group.write_text(group.read_text().replace("wheel:x:10:", "wheel:x:10:linoid"))
+    subprocess.run(["bash", src / "testHost/package-paths.bash", repo / "core/fedora/packages.bash",
+                    root.resolve()], check=True)
     common = {"LANG": "C", "TERM": "dumb", "PS1": "$ ", "LINOID_PROFILE": "linoid"}
     home = root / "home/linoid"
     home.mkdir()

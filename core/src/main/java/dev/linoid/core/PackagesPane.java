@@ -182,7 +182,7 @@ final class PackagesPane {
         }
         adapter.notifyDataSetChanged();
         String text = adapter.rows.size() + (search ? adapter.rows.size() == 1 ? " match" : " matches" : " installed");
-        if (search && jobs.query.isEmpty()) text = "First search may download repository metadata.";
+        if (search && jobs.query.isEmpty()) text = "";
         else if (search) text += " for " + jobs.query;
         update(count, text);
     }
@@ -193,7 +193,7 @@ final class PackagesPane {
         var dialog = new AlertDialog.Builder(app).setTitle(item.name()).setNegativeButton("Close", null);
         if (installed) text += "\n\nInstalled";
         else if (jobs.active == null && app.packageTab == SEARCH) {
-            text += "\n\nInstall this package and its required dependencies from the enabled Fedora repositories?";
+            text += "\n\nInstall with dependencies?";
             dialog.setPositiveButton("Install", (d, which) -> run(Action.INSTALL, item.name()));
         }
         dialog.setMessage(text).show();
@@ -211,21 +211,16 @@ final class PackagesPane {
             return;
         }
         LinearLayout list = ui.group(sources);
-        repo(list, "Fedora", "fedora  /  Base release", repos.fedora(), new PackageJobs.Repos(!repos.fedora(), repos.updates()));
-        repo(list, "Updates", "updates  /  Package updates", repos.updates(), new PackageJobs.Repos(repos.fedora(), !repos.updates()));
-        ui.text(sources, "Changes also apply to DNF in the terminal. Installed packages are not affected.", 13, SUB, false);
-        ui.space(sources, 16);
+        repo(list, "Fedora", repos.fedora(), new PackageJobs.Repos(!repos.fedora(), repos.updates()));
+        repo(list, "Updates", repos.updates(), new PackageJobs.Repos(repos.fedora(), !repos.updates()));
         if (repos.fedora() || repos.updates()) {
-            ui.entry(ui.group(sources), Icon.REFRESH, "Refresh metadata", "Download the latest package index", () -> run(Action.REFRESH, ""));
+            ui.entry(ui.group(sources), Icon.REFRESH, "Refresh metadata", "", () -> run(Action.REFRESH, ""));
         } else ui.text(sources, "Enable a repository to find packages.", 14, SUB, true);
     }
 
-    private void repo(LinearLayout list, String title, String detail, boolean enabled, PackageJobs.Repos next) {
+    private void repo(LinearLayout list, String title, boolean enabled, PackageJobs.Repos next) {
         LinearLayout row = ui.line(list);
-        LinearLayout labels = ui.column();
-        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-        ui.text(labels, title, 16, INK, true);
-        ui.text(labels, detail, 13, SUB, false);
+        ui.expand(ui.text(row, title, 16, INK, true));
         Switch toggle = new Switch(app);
         toggle.setContentDescription(title);
         toggle.setChecked(enabled);

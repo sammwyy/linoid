@@ -89,14 +89,133 @@ final class Fedora {
         env.put("SYSTEMD_PAGER", "cat");
         env.put("SYSTEMD_OFFLINE", "0");
         env.put("LINOID_JOURNAL", journal.toString());
-        env.put("LINOID_LIBRARIES", libs + ":" + root + "/usr/lib64:" + root + "/opt/linoid/lib64:" + root + "/opt/linoid/lib");
-        env.put("PATH", bin + ":" + root + "/opt/linoid/bin:" + root + "/usr/local/bin:" + root + "/usr/bin");
+        env.put("LINOID_LIBRARIES", libs + ":" + root + "/usr/lib64:" + root + "/usr/lib64/libproxy:"
+                + root + "/opt/linoid/lib64:" + root + "/opt/linoid/lib");
+        env.put("PATH", bin + ":" + root + "/usr/local/bin:" + root + "/usr/bin:" + root + "/opt/linoid/bin");
         env.put("BASH_ENV", env.get("CONSOLE_RC"));
         env.put("LINOID_MANAGER", payload.resolve("libuser-manager.so").toString());
     }
 
+    private void desktop(Map<String, String> env, Path libs) throws IOException {
+        Path bin = directory(libs, "bin");
+        Path theme = directory(libs, "share/icons/Adwaita");
+        directory(theme, "16x16/ui");
+        for (String name : new String[]{"index.theme", "icon-theme.cache"}) {
+            try (var data = assets.open(name)) {
+                Files.copy(data, theme.resolve(name));
+            }
+        }
+        StringBuilder data = new StringBuilder(libs + "/share");
+        for (String dir : DesktopEntry.DATA_DIRS.split(":")) data.append(':').append(root).append(dir);
+        env.put("XDG_DATA_DIRS", data.toString());
+        env.put("XDG_DATA_HOME", env.get("HOME") + "/.local/share");
+        env.put("GSETTINGS_BACKEND", "memory");
+        env.put("XKB_CONFIG_ROOT", root + "/usr/share/xkeyboard-config-2");
+        env.put("QT_QPA_PLATFORM", "wayland");
+        env.put("GDK_BACKEND", "wayland");
+        Files.createSymbolicLink(libs.resolve("libwayland-client.so.0"), payload.resolve("libwayland-client.so"));
+        Files.createSymbolicLink(libs.resolve("libexpat.so.1"), payload.resolve("libexpat.so"));
+        Files.createSymbolicLink(libs.resolve("libdbus-1.so.3"), payload.resolve("libdbus.so"));
+        Files.createSymbolicLink(bin.resolve("linoid-window"), payload.resolve("liblinoid-window.so"));
+        String address = "unix:path=" + libs.resolve("bus");
+        Path config = libs.resolve("session.conf");
+        String policy = "<busconfig><type>session</type><listen>" + address + "</listen>"
+                + "<auth>EXTERNAL</auth><policy context=\"default\"><allow own=\"*\"/>"
+                + "<allow send_destination=\"*\"/><allow receive_sender=\"*\"/></policy></busconfig>";
+        Files.write(config, policy.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
+        env.put("LINOID_DBUS", payload.resolve("libdbus-daemon.so").toString());
+        env.put("LINOID_DBUS_CONFIG", config.toString());
+        env.put("DBUS_SESSION_BUS_ADDRESS", address);
+        env.put("XDG_SESSION_TYPE", "tty");
+        env.put("WAYLAND_DISPLAY", "wayland-0");
+        Path kit = root.resolve("opt/linoid-graphics");
+        if (Files.isDirectory(kit, LinkOption.NOFOLLOW_LINKS) && Files.isRegularFile(kit.resolve("toolkits.sha256"))) {
+            for (String name : new String[]{"linoid-calculator", "linoid-analogclock", "yad"}) {
+                Files.createSymbolicLink(bin.resolve(name), kit.resolve("bin/" + name));
+            }
+            env.put("LINOID_LIBRARIES", env.get("LINOID_LIBRARIES") + ":" + kit + "/lib64");
+            env.put("QT_PLUGIN_PATH", kit + "/lib64/qt6/plugins");
+            env.put("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
+            env.put("XKB_CONFIG_ROOT", kit + "/share/xkeyboard-config-2");
+            env.put("GSETTINGS_SCHEMA_DIR", kit + "/share/glib-2.0/schemas");
+            String fonts = "<fontconfig><include ignore_missing=\"yes\">" + root + "/etc/fonts/fonts.conf</include>"
+                    + "<dir>" + kit + "/share/fonts</dir><cachedir>" + libs + "</cachedir></fontconfig>";
+            Path fontconfig = libs.resolve("fonts.conf");
+            Files.write(fontconfig, fonts.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
+            env.put("FONTCONFIG_FILE", fontconfig.toString());
+        }
+    }
+
+    Path runtimeDir() { return cache.resolve("console-libs"); }
+
+    private void audio(Map<String, String> env, Path libs) throws IOException {
+        Path pulse = directory(libs, "pulse");
+        Path modules = directory(pulse, "lib");
+        for (String name : asset("audio-libraries").split(" ")) {
+            Files.createSymbolicLink(modules.resolve(name), payload.resolve("libaudio-" + name + ".so"));
+        }
+        for (String name : new String[]{"pacat", "paplay", "parec", "parecord", "pactl", "aplay", "arecord"}) {
+            String binary = name.startsWith("a") ? "aplay" : name.equals("pactl") ? "pactl" : "pacat";
+            Files.createSymbolicLink(libs.resolve("bin/" + name), payload.resolve("libaudio-" + binary + ".so"));
+        }
+        // Private local socket only. The daemon checks peer credentials; there
+        // is no network listener, shared-memory transport or module loading API.
+        String script = "load-module module-pipe-sink sink_name=android file=" + pulse + "/out"
+                + " format=s16le channels=2 rate=48000 use_system_clock_for_timing=no\n"
+                + "load-module module-pipe-source source_name=microphone file=" + pulse + "/in"
+                + " format=s16le channels=1 rate=48000\n"
+                + "load-module module-native-protocol-unix auth-cookie-enabled=no socket=" + pulse + "/native\n"
+                + "set-default-sink android\nset-default-source microphone\n";
+        Files.write(pulse.resolve("start.pa"), script.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
+        Files.write(pulse.resolve("client.conf"), "enable-shm = no\nautospawn = no\n".getBytes(StandardCharsets.UTF_8),
+                StandardOpenOption.CREATE_NEW);
+        String alsa = "pcm.pulse { type pulse }\nctl.pulse { type pulse }\n"
+                + "pcm.!default { type pulse }\nctl.!default { type pulse }\n";
+        Files.write(pulse.resolve("alsa.conf"), alsa.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
+        env.put("PULSE_RUNTIME_PATH", pulse.toString());
+        env.put("PULSE_STATE_PATH", pulse.toString());
+        env.put("PULSE_CLIENTCONFIG", pulse + "/client.conf");
+        env.put("PULSE_SERVER", "unix:" + pulse + "/native");
+        env.put("PULSE_SOURCE", "microphone");
+        env.put("PULSE_SINK", "android");
+        env.put("ALSA_CONFIG_PATH", pulse + "/alsa.conf");
+        env.put("ALSA_PLUGIN_DIR", modules.toString());
+        env.put("LINOID_LIBRARIES", env.get("LINOID_LIBRARIES") + ":" + root + "/usr/lib64/pulseaudio:" + modules);
+        env.put("LINOID_PULSE", payload.resolve("libaudio-pulseaudio.so").toString());
+    }
+
+    Process watchAudio() throws IOException {
+        var env = console;
+        if (!env.containsKey("LINOID_PULSE")) throw new IOException("Audio not configured");
+        var builder = new ProcessBuilder(env.get("LOADER"), "--library-path", env.get("LINOID_LIBRARIES"),
+                "--preload", env.get("LINOID_PRELOAD"), "--argv0", "linoid-audio",
+                payload.resolve("libsource-watch.so").toString());
+        builder.environment().clear();
+        builder.environment().putAll(env);
+        return builder.start();
+    }
+
+    Process graphics() throws IOException {
+        var builder = supervisor("graphics");
+        var env = builder.environment();
+        env.clear();
+        env.putAll(console);
+        if (!env.containsKey("LINOID_LIBRARIES")) throw new IOException("Session environment unavailable");
+        env.put("XDG_SESSION_TYPE", "wayland");
+        env.put("XDG_CURRENT_DESKTOP", "Linoid");
+        env.put("XDG_SESSION_DESKTOP", "linoid");
+        env.put("GDK_BACKEND", "wayland");
+        env.put("QT_QPA_PLATFORM", "wayland");
+        env.put("SDL_VIDEODRIVER", "wayland");
+        env.put("GSK_RENDERER", "cairo");
+        env.put("QT_QUICK_BACKEND", "software");
+        return builder.directory(Paths.get(env.get("HOME")).toFile()).start();
+    }
+
     Process start(boolean isolated, Map<String, String> bridge, Profile profile) throws IOException {
         console = Collections.emptyMap();
+        directory(root, "tmp");
+        directory(root, "var/tmp");
         Path home = profile.prepare(root);
         Path sudo = directory(root, "usr/local/bin").resolve("sudo");
         if (!Files.exists(sudo, LinkOption.NOFOLLOW_LINKS)) {
@@ -136,10 +255,11 @@ final class Fedora {
             if (compat) env.put("LINOID_PATHS", payload.resolve("libpaths.so").toString());
             env.put("TERMINFO", root.resolve("usr/share/terminfo").toString());
             env.put("LOCPATH", root.resolve("usr/lib/locale").toString());
-            if (compat && env.containsKey("LINOID_DNS")) {
+            if (compat) {
                 env.put("LINOID_NSS", payload.resolve("libresolver.so").toString());
+                env.put("LINOID_PRELOAD", env.get("LINOID_PATHS") + ":" + env.get("LINOID_NSS"));
             }
-            Path libs = cache.resolve("console-libs");
+            Path libs = runtimeDir();
             if (Files.exists(libs, LinkOption.NOFOLLOW_LINKS)) RootImage.removeTree(libs);
             Files.createDirectory(libs);
             if (compat) Files.createSymbolicLink(libs.resolve("libncursesw.so.6"), payload.resolve("libcompat-ncursesw.so"));
@@ -163,8 +283,16 @@ final class Fedora {
             if (compat) {
                 try {
                     userManager(env, home, libs);
+                    desktop(env, libs);
                 } catch (IOException unavailable) {
                     env.put("LINOID_MANAGER_ERROR", "Cannot prepare user services; check profile directories");
+                }
+                if (env.containsKey("LINOID_LIBRARIES")) {
+                    try {
+                        audio(env, libs);
+                    } catch (IOException unavailable) {
+                        android.util.Log.w("Linoid", "Audio setup failed", unavailable);
+                    }
                 }
             }
             builder.directory(home.toFile());

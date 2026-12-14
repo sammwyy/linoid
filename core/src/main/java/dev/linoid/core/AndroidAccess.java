@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -23,26 +24,18 @@ final class AndroidAccess {
     AndroidAccess(MainActivity app, LinearLayout body) {
         this.app = app;
         Ui ui = app.ui;
-        ui.title(body, "REQUIRED FOR STARTUP");
-        LinearLayout base = ui.card(body);
-        service = ui.text(base, "", 16, TEAL, true);
-        ui.space(base, 6);
-        ui.text(base, "Android grants the foreground service permissions at install time. Fedora uses private app storage.", 14, SUB, false);
-        ui.space(base, 9);
-        ui.text(base, "Internet is included for DNF and network tools. Offline setup needs no connection.", 14, SUB, false);
-        ui.title(body, "OPTIONAL ANDROID INTEGRATIONS");
+        service = ui.text(body, "Missing service permissions. Reinstall Linoid.", 14, RED, true);
+        ui.title(body, "OPTIONAL PERMISSIONS");
         if (Build.VERSION.SDK_INT >= 30) {
             storage = option(body, Icon.STORAGE, "All files access",
-                    "Use Download, DCIM and other shared folders directly in compatibility mode. Without this, use Linoid in Android's file picker.",
+                    "Let Linux apps read and write shared storage.",
                     this::manageStorage);
         } else {
             storage = null;
-            ui.text(ui.card(body), "Android 10 supports app folders and the file picker. Choose Linoid in the picker to share files with Fedora. No storage permission is needed.", 14, SUB, false);
         }
-        notifications = option(body, Icon.ACTIVITY, "Session notifications",
-                "See runtime status and stop Linux from the notification shade. Denying this does not prevent startup.",
+        notifications = option(body, Icon.ACTIVITY, "Notifications",
+                "Stop Fedora or open pending windows.",
                 this::manageNotifications);
-        ui.text(body, "You can change these choices later in Settings. Permissions apply to all Linux profiles.", 13, SUB, false);
         ui.space(body, 14);
         refresh();
     }
@@ -73,14 +66,12 @@ final class AndroidAccess {
     }
 
     void refresh() {
-        boolean required = ready();
-        update(service, required ? "Session service  /  Granted" : "Missing service permissions. Reinstall Core.");
-        service.setTextColor(required ? TEAL : RED);
+        service.setVisibility(ready() ? View.GONE : View.VISIBLE);
         if (Build.VERSION.SDK_INT >= 30) {
-            update(storage, Environment.isExternalStorageManager() ? "Allowed  /  Manage access" : "Review all files access");
+            update(storage, Environment.isExternalStorageManager() ? "Manage access" : "Review access");
         }
         boolean enabled = app.getSystemService(NotificationManager.class).areNotificationsEnabled();
-        update(notifications, enabled ? "Allowed  /  Manage notifications" : "Enable notifications");
+        update(notifications, enabled ? "Manage notifications" : "Enable notifications");
     }
 
     private void manageStorage() {

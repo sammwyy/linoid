@@ -37,6 +37,9 @@ final class Management {
                 ui.title(body, "SESSION");
                 LinearLayout session = ui.group(body);
                 ui.entry(session, Icon.LOGS, "Runtime logs", "Startup and process events", () -> app.navigate(Page.LOGS));
+                if (core.graphics.running()) {
+                    ui.entry(session, Icon.SESSIONS, "Open test window", "", () -> core.graphics.launch("linoid-window"));
+                }
                 ui.entry(session, Icon.DISTRO, "Distribution", "Fedora release details", () -> app.navigate(Page.DISTRO));
                 ui.title(body, "ANDROID");
                 LinearLayout host = ui.group(body);
@@ -71,8 +74,17 @@ final class Management {
                 TextView events = ui.code(ui.card(body), "");
                 app.refresh = () -> {
                     update(status, core.status + "\n" + core.selection);
-                    update(events, core.session == null ? "No session events" : core.session.log()
-                            + (core.session.ready ? "" : "\n" + core.session.output()));
+                    String log = core.session == null ? "No session events" : core.session.log()
+                            + (core.session.ready ? "" : "\n" + core.session.output());
+                    if (core.running() && core.backend == RuntimePolicy.Backend.CONSOLE) {
+                        log += "\nD-Bus: " + core.session.bus;
+                        Session graphics = core.graphics.session;
+                        if (core.graphics.running()) {
+                            log += "\nWayland: wayland-0 / " + graphics.tty + " / wl_shm\n"
+                                    + graphics.log() + graphics.output();
+                        } else log += "\nWayland: " + core.graphics.status;
+                    }
+                    update(events, log);
                 };
             }
             default -> throw new IllegalArgumentException(page.name());
@@ -230,8 +242,7 @@ final class Management {
         app.refresh = () -> { if (!core.running() || session != core.session) app.render(); };
     }
 
-    private void option(String key, String title, String detail, boolean initial) {
-        LinearLayout card = ui.card(body);
+    private void option(LinearLayout group, String key, String title, boolean initial) {
         Switch toggle = new Switch(app);
         toggle.setText(title);
         toggle.setTextSize(16);
@@ -243,8 +254,20 @@ final class Management {
                 Toast.makeText(app, "Takes effect on the next start", Toast.LENGTH_SHORT).show();
             }
         });
-        card.addView(toggle, -1, ui.dp(44));
-        ui.text(card, detail, 14, SUB, false);
+        ui.line(group).addView(toggle, -1, ui.dp(38));
+    }
+
+    private void launcherOption(LinearLayout group, String label, boolean checked, boolean dynamic) {
+        Switch toggle = new Switch(app);
+        toggle.setText(label);
+        toggle.setTextSize(16);
+        toggle.setTextColor(INK);
+        toggle.setChecked(checked);
+        toggle.setOnCheckedChangeListener((view, value) -> {
+            var shortcuts = core.shortcuts;
+            shortcuts.configure(dynamic ? value : shortcuts.automatic(), dynamic ? shortcuts.suggest() : value);
+        });
+        ui.line(group).addView(toggle, -1, -2);
     }
 
     private void choice(String key, String title, int initial, String unit, int... choices) {
@@ -265,18 +288,23 @@ final class Management {
             else Toast.makeText(app, "Stop the session before changing profiles", Toast.LENGTH_SHORT).show();
         });
         ui.title(body, "RUNTIME");
-        ui.item(body, Icon.BRIDGE, "Android access", "Shared storage and notifications", () -> app.navigate(Page.ACCESS));
-        option("auto", "Start on open", "Stop pauses automatic startup until you press Start again.", true);
-        option("strict", app.getString(R.string.strict), "Never fall back to the Android app UID. Requires kernel support.", false);
-        ui.text(ui.card(body), "Compatibility mode uses Core's Android identity and is not an isolated root. Run only trusted commands.", 14, SUB, false);
+        LinearLayout runtime = ui.group(body);
+        ui.entry(runtime, Icon.BRIDGE, "Android access", "", () -> app.navigate(Page.ACCESS));
+        option(runtime, "auto", "Start on open", true);
+        option(runtime, "strict", app.getString(R.string.strict), false);
+        ui.title(body, "LAUNCHER");
+        var launcher = ui.group(body);
+        launcherOption(launcher, "Show shortcuts on long press", core.shortcuts.automatic(), true);
+        launcherOption(launcher, "Ask to pin new apps", core.shortcuts.suggest(), false);
         ui.title(body, "TERMINAL");
-        option("keys", "Extra keys", "Show shortcuts, modifiers and arrows above the keyboard.", true);
-        option("keyboard", "Show keyboard", "Open the software keyboard on terminal entry.", true);
-        choice("font", "Terminal font size", TerminalPane.DEFAULT_FONT, " px",
+        LinearLayout terminal = ui.group(body);
+        option(terminal, "keys", "Extra keys", true);
+        option(terminal, "keyboard", "Show keyboard on open", true);
+        choice("font", "Font size", TerminalPane.DEFAULT_FONT, " px",
                 IntStream.rangeClosed(TerminalPane.MIN_FONT, TerminalPane.MAX_FONT).toArray());
         choice("lines", "Scrollback", 2000, " lines", 500, 1000, 2000, 5000);
         ui.title(body, "MONITORING");
         choice("interval", "Process refresh interval", 2, " s", 1, 2, 5, 10);
-        ui.item(body, Icon.CHIP, "Diagnostics", "Runtime logs and system details", () -> app.navigate(Page.DIAGNOSTICS));
+        ui.item(body, Icon.CHIP, "Diagnostics", "", () -> app.navigate(Page.DIAGNOSTICS));
     }
 }

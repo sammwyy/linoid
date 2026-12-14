@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Exercise a running debug display on an unlocked emulator with Core visible."""
+
+import os
+import re
+import shlex
+import subprocess
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+
+CORE = "dev.linoid.core"
+DISPLAY = "dev.linoid.compositor"
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", "shell", *args], text=True, timeout=15)
+
+
+def focused(package):
+    return any("mCurrentFocus=" in line and package + "/" in line for line in adb("dumpsys window").splitlines())
+
+
+def wait(condition, description):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(.25)
+    raise RuntimeError(description)
+
+
+def control(label):
+    xml = subprocess.check_output(["adb", "exec-out", "uiautomator", "dump", "/dev/tty"], timeout=12)
+    root = ET.fromstring(xml.split(b"</hierarchy>")[0] + b"</hierarchy>")
+    for node in root.iter("node"):
+        if node.get("package") == DISPLAY and node.get("content-desc") == label and focused(DISPLAY):
+            l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds")))
+            return (l + r) // 2, (t + b) // 2
+    return None
+
+
+def tap_control(label):
+    position = control(label)
+    if not position:
+        raise RuntimeError("Missing window control: " + label)
+    adb(f"input tap {position[0]} {position[1]}")
+
+
+def two_fingers():
+    # Android Emulator's multitouch digitizer uses 0..32767 on both axes.
+    def send(*events):
+        subprocess.run(["adb", "emu", "event", "send", *events], check=True, timeout=5,
+                       stdout=subprocess.DEVNULL)
+
+    try:
+        send("3:47:0", "3:57:11", "3:53:10400", "3:54:16000", "3:58:500", "1:330:1", "0:0:0",
+             "3:47:1", "3:57:12", "3:53:18000", "3:54:16000", "3:58:500", "0:0:0")
+        time.sleep(.08)
+        send("3:47:0", "3:54:12500", "3:47:1", "3:54:12500", "0:0:0")
+        time.sleep(.08)
+    finally:
+        send("3:47:1", "3:57:-1", "0:0:0", "3:47:0", "3:57:-1", "1:330:0", "0:0:0")
+
+
+def command(program):
+    script = """
+set -eu
+root=$PWD/files/fedora44
+libs=$PWD/cache/console-libs
+payload=$(dirname "$(readlink "$libs/libc.so.6")")
+test -S "$libs/wayland-0"
+export XDG_RUNTIME_DIR=$libs WAYLAND_DISPLAY=wayland-0 WAYLAND_DEBUG=1
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$libs/bus LINOID_ROOT=$root LIBS=$libs
+export GLIBC_TUNABLES=glibc.pthread.rseq=0 LINOID_ANDROID_API=$(getprop ro.build.version.sdk)
+exec "$payload/libcompat-loader.so" --library-path "$libs:$root/usr/lib64" --preload "$payload/libpaths.so" """ + program
+    return "run-as " + CORE + " sh -c " + shlex.quote(script)
+
+
+if adb("getprop ro.kernel.qemu").strip() != "1" or not focused(CORE):
+    raise SystemExit("Run only on an unlocked emulator with Core in the foreground")
+if adb("getprop ro.build.version.sdk").strip() != "29":
+    names = adb(command('"$root/usr/bin/gdbus" call --session --dest org.freedesktop.DBus '
+                        '--object-path /org/freedesktop/DBus --method org.freedesktop.DBus.ListNames'))
+    assert "org.freedesktop.DBus" in names, names
+
+with tempfile.TemporaryFile() as trace:
+    def events():
+        return os.pread(trace.fileno(), os.fstat(trace.fileno()).st_size, 0)
+
+    def received(event):
+        return event in events()
+
+    def presses():
+        return re.findall(rb"\.button\(\d+, \d+, (\d+), 1\)", events())
+
+    client = subprocess.Popen(["adb", "shell", "-T", command('"$libs/bin/linoid-window"')],
+                              stdout=trace, stderr=subprocess.STDOUT)
+    try:
+        wait(lambda: focused(DISPLAY), "Compositor did not present its own activity")
+        wait(lambda: received(b".release()"), "No shared frame released")
+        assert received(b"Server decoration=1") and received(b"maximized=1 suspended=0")
+        # Activity focus can precede the first SurfaceView input region.
+        def tapped():
+            if received(b".button("):
+                return True
+            if focused(DISPLAY):
+                adb("input tap 130 260")
+            return False
+
+        wait(tapped, "No pointer button")
+        original = presses()
+        tap_control("Left click")
+        two_fingers()
+        wait(lambda: received(b".axis_stop("), "Two fingers did not scroll")
+        assert received(b".axis_source(1)") and presses() == original
+        tap_control("Drag to scroll")
+        adb("input swipe 120 340 330 340 240")
+        wait(lambda: re.search(rb"\.axis_stop\(\d+, 1\)", events()), "No horizontal scroll")
+        assert presses() == original
+        adb("input tap 125 250")
+        wait(lambda: re.search(rb"xdg_popup#\d+\.configure\(", events()), "Missing context menu")
+        wait(lambda: received(b"0, 192, 64, 768,"), "Menu did not draw")
+        adb("input tap 225 280")
+        wait(lambda: re.search(rb"xdg_popup#\d+\.destroy\(", events()), "No menu selection")
+        assert presses() == original + [b"273", b"272"]
+        tap_control("Left click")
+        tap_control("Next click right")
+        for attempt in range(2):
+            adb("input tap 125 250")
+            wait(lambda: events().count(b"0, 192, 64, 768,") >= attempt + 2, "Right click did not persist")
+            adb("input tap 120 500")
+            wait(lambda: events().count(b".popup_done()") >= attempt + 1, "Menu did not dismiss")
+        assert presses() == original + [b"273", b"272", b"273", b"273"]
+        tap_control("Right click locked")
+        tap_control("Native touch")
+        wait(lambda: control("Native touch on"), "Client did not bind touch")
+        start = len(events())
+        two_fingers()
+        wait(lambda: events()[start:].count(b".up(") == 2, "Missing multitouch up")
+        contacts = events()[start:]
+        assert contacts.count(b".down(") == 2 and b".motion(" in contacts
+        assert b".button(" not in contacts and b".axis(" not in contacts
+        tap_control("Native touch on")
+        tap_control("Show keyboard")
+        wait(lambda: "mInputShown=true" in adb("dumpsys input_method"), "IME did not open")
+        tap_control("Hide keyboard")
+        wait(lambda: "mInputShown=false" in adb("dumpsys input_method"), "IME did not close")
+        tap_control("Rotate window")
+
+        def wide():
+            sizes = re.findall(rb"Window (\d+)x(\d+) maximized=1", events())
+            return sizes and int(sizes[-1][0]) > int(sizes[-1][1])
+
+        wait(wide, "No landscape configure")
+        tap_control("Rotate window")
+        wait(lambda: not wide(), "No portrait configure")
+        adb("input keyevent BACK")
+        wait(lambda: client.poll() is not None, "Client did not exit on Back")
+        assert client.returncode == 0 and received(b".close()")
+        wait(lambda: focused(CORE), "Window task did not close")
+    except Exception:
+        print(events()[-1800:].decode(errors="replace"))
+        raise
+    finally:
+        if client.poll() is None:
+            if focused(DISPLAY) and received(b".release()"):
+                adb("input keyevent BACK")
+            try:
+                client.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                client.terminate()
+                client.wait(timeout=5)
+print("Wayland display, buttons, scroll, menus, multitouch, keyboard, rotation and close passed")

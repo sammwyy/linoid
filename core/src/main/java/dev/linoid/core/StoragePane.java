@@ -62,12 +62,11 @@ final class StoragePane {
                     () -> app.navigate(MainActivity.Page.ACCESS));
         }
         if (storage.error != null) ui.text(body, storage.error, 14, RED, false);
-        ui.text(body, "In Android's file picker, choose Linoid to edit shared files without making a copy.", 13, SUB, false);
         ui.space(body, 10);
         ui.title(body, "IMPORT FROM ANDROID");
         LinearLayout picker = ui.group(body);
-        ui.entry(picker, Icon.IMPORT, "Import file", "Copy a file into the shared folder", () -> app.transfers.pick(null));
-        ui.entry(picker, Icon.BOOKMARK, "Save folder", "Remember a location for future imports", app.transfers::bookmark);
+        ui.entry(picker, Icon.IMPORT, "Copy to shared folder", "", () -> app.transfers.pick(null));
+        ui.entry(picker, Icon.BOOKMARK, "Save folder", "", app.transfers::bookmark);
         if (!app.transfers.status.isEmpty()) ui.text(body, app.transfers.status, 14, INK, false);
         LinearLayout saved = ui.column();
         body.addView(saved);

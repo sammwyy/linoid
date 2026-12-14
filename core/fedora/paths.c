@@ -8,7 +8,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/auxv.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 extern FILE *htop_stat(void);
@@ -69,6 +71,27 @@ __attribute__((visibility("hidden"))) const char *translate(const char *path, ch
 // Resolve the next implementation, not a raw syscall. The loader uses the
 // same glibc ABI for the wrapper and the caller, including large-file aliases.
 #define NEXT(fn) ((__typeof__(&fn))dlsym(RTLD_NEXT, #fn))
+
+// PulseAudio drops saved IDs even as an ordinary user. Only accept a
+// no-op verified against all three kernel IDs; never change credentials.
+int setresgid(gid_t r, gid_t e, gid_t s) {
+    gid_t real, effective, saved;
+    if (getresgid(&real, &effective, &saved)) return -1;
+    if ((r == (gid_t)-1 || r == real) && (e == (gid_t)-1 || e == effective)
+            && (s == (gid_t)-1 || s == saved)) return 0;
+    errno = EPERM;
+    return -1;
+}
+
+int setresuid(uid_t r, uid_t e, uid_t s) {
+    uid_t real, effective, saved;
+    if (getresuid(&real, &effective, &saved)) return -1;
+    if ((r == (uid_t)-1 || r == real) && (e == (uid_t)-1 || e == effective)
+            && (s == (uid_t)-1 || s == saved)) return 0;
+    errno = EPERM;
+    return -1;
+}
+
 #define WRAP(result, fn, args, call, failure) \
     result fn args { \
         char buffer[PATH_MAX]; \
@@ -105,6 +128,16 @@ OPEN(open, (const char *path, int flags, ...), (p, flags, mode))
 OPEN(open64, (const char *path, int flags, ...), (p, flags, mode))
 OPEN(openat, (int fd, const char *path, int flags, ...), (fd, p, flags, mode))
 OPEN(openat64, (int fd, const char *path, int flags, ...), (fd, p, flags, mode))
+// Fedora builds with _FORTIFY_SOURCE. These entry points bypass open()
+// but must keep glibc's checks for a required mode argument.
+extern int __open_2(const char *, int);
+extern int __open64_2(const char *, int);
+extern int __openat_2(int, const char *, int);
+extern int __openat64_2(int, const char *, int);
+WRAP(int, __open_2, (const char *path, int flags), (p, flags), -1)
+WRAP(int, __open64_2, (const char *path, int flags), (p, flags), -1)
+WRAP(int, __openat_2, (int fd, const char *path, int flags), (fd, p, flags), -1)
+WRAP(int, __openat64_2, (int fd, const char *path, int flags), (fd, p, flags), -1)
 FILE *fopen(const char *path, const char *mode) {
     char buffer[PATH_MAX];
     const char *p = translate(path, buffer);
@@ -115,6 +148,12 @@ FILE *fopen(const char *path, const char *mode) {
 }
 WRAP(FILE *, fopen64, (const char *path, const char *mode), (p, mode), NULL)
 WRAP(DIR *, opendir, (const char *path), (p), NULL)
+void *dlopen(const char *path, int flags) {
+    char buffer[PATH_MAX];
+    if (!path || *path != '/') return NEXT(dlopen)(path, flags);
+    const char *p = translate(path, buffer);
+    return p ? NEXT(dlopen)(p, flags) : NULL;
+}
 WRAP(int, stat, (const char *path, struct stat *s), (p, s), -1)
 WRAP(int, stat64, (const char *path, struct stat64 *s), (p, s), -1)
 WRAP(int, lstat, (const char *path, struct stat *s), (p, s), -1)
@@ -122,6 +161,8 @@ WRAP(int, lstat64, (const char *path, struct stat64 *s), (p, s), -1)
 WRAP(int, fstatat, (int fd, const char *path, struct stat *s, int f), (fd, p, s, f), -1)
 WRAP(int, fstatat64, (int fd, const char *path, struct stat64 *s, int f), (fd, p, s, f), -1)
 WRAP(int, statx, (int fd, const char *path, int f, unsigned mask, struct statx *s), (fd, p, f, mask, s), -1)
+WRAP(int, statvfs, (const char *path, struct statvfs *s), (p, s), -1)
+WRAP(int, statvfs64, (const char *path, struct statvfs64 *s), (p, s), -1)
 WRAP(int, access, (const char *path, int mode), (p, mode), -1)
 WRAP(int, faccessat, (int fd, const char *path, int mode, int f), (fd, p, mode, f), -1)
 WRAP(int, chdir, (const char *path), (p), -1)
@@ -130,8 +171,47 @@ WRAP(int, mkdirat, (int fd, const char *path, mode_t mode), (fd, p, mode), -1)
 WRAP(int, rmdir, (const char *path), (p), -1)
 WRAP(int, unlink, (const char *path), (p), -1)
 WRAP(int, unlinkat, (int fd, const char *path, int f), (fd, p, f), -1)
-WRAP(ssize_t, readlink, (const char *path, char *s, size_t n), (p, s, n), -1)
-WRAP(ssize_t, readlinkat, (int fd, const char *path, char *s, size_t n), (fd, p, s, n), -1)
+// When ld.so is invoked explicitly, procfs names the loader. glibc's
+// AT_EXECFN names the ELF it actually loaded. Programs use this directory
+// to locate their own shared objects, resource files and child executables.
+static const char *executable(const char *path) {
+    if (strcmp(path, "/proc/self/exe") && strcmp(path, "/proc/thread-self/exe")) return NULL;
+    const char *file = (const char *)getauxval(AT_EXECFN);
+    if (file && (under(file, getenv("LINOID_ROOT")) || under(file, getenv("LINOID_PHYSICAL_ROOT"))))
+        return file;
+    return NULL;
+}
+
+ssize_t readlinkat(int fd, const char *path, char *s, size_t n) {
+    char buffer[PATH_MAX];
+    const char *file = executable(path);
+    if (file && n && NEXT(realpath)(file, buffer)) {
+        size_t len = strnlen(buffer, n);
+        memcpy(s, buffer, len);
+        return (ssize_t)len;
+    }
+    const char *p = translate(path, buffer);
+    return p ? NEXT(readlinkat)(fd, p, s, n) : -1;
+}
+
+ssize_t readlink(const char *path, char *s, size_t n) {
+    return readlinkat(AT_FDCWD, path, s, n);
+}
+
+char *realpath(const char *path, char *out) {
+    char buffer[PATH_MAX];
+    const char *file = path ? executable(path) : NULL;
+    const char *p = file ? file : translate(path, buffer);
+    return p ? NEXT(realpath)(p, out) : NULL;
+}
+
+extern char *__realpath_chk(const char *, char *, size_t);
+char *__realpath_chk(const char *path, char *out, size_t n) {
+    char buffer[PATH_MAX];
+    const char *file = path ? executable(path) : NULL;
+    const char *p = file ? file : translate(path, buffer);
+    return p ? NEXT(__realpath_chk)(p, out, n) : NULL;
+}
 
 int rename(const char *from, const char *to) {
     char a[PATH_MAX], b[PATH_MAX];

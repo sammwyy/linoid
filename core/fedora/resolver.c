@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <netdb.h>
 #include <nss.h>
+#include <pwd.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -14,6 +15,31 @@
 // Registered only in the compatibility loader, never in the Android process.
 __attribute__((constructor)) static void configure(void) {
     if (getenv("LINOID_DNS")) __nss_configure_lookup("hosts", "files linoid");
+    if (getenv("LINOID_PROFILE")) __nss_configure_lookup("passwd", "linoid files");
+}
+
+// A session bus authenticates the real socket UID and needs its passwd record.
+// Resolve only the active profile, without modifying Fedora's system accounts.
+enum nss_status _nss_linoid_getpwuid_r(uid_t uid, struct passwd *pwd, char *buf, size_t size, int *err) {
+    const char *name = getenv("LINOID_PROFILE"), *home = getenv("HOME");
+    if (!uid || uid != getuid() || !name || !*name || !home || !strcmp(name, "root"))
+        return NSS_STATUS_NOTFOUND;
+    size_t length = strlen(name) + 1;
+    if (length + strlen(home) + 1 > size) {
+        *err = ERANGE;
+        return NSS_STATUS_TRYAGAIN;
+    }
+    memcpy(buf, name, length);
+    strcpy(buf + length, home);
+    *pwd = (struct passwd){.pw_name = buf, .pw_passwd = "!", .pw_uid = uid, .pw_gid = getgid(),
+                           .pw_gecos = buf, .pw_dir = buf + length, .pw_shell = "/bin/bash"};
+    return NSS_STATUS_SUCCESS;
+}
+
+enum nss_status _nss_linoid_getpwnam_r(const char *name, struct passwd *pwd, char *buf, size_t size, int *err) {
+    const char *profile = getenv("LINOID_PROFILE");
+    if (!profile || strcmp(name, profile)) return NSS_STATUS_NOTFOUND;
+    return _nss_linoid_getpwuid_r(getuid(), pwd, buf, size, err);
 }
 
 struct answer {

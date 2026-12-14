@@ -2,8 +2,8 @@
 
 ## Ownership
 
-`settings.gradle` selects independently buildable components. `core/` is the
-only module. The Gradle wrapper pins the build; Android plugins and platform
+`settings.gradle` selects `core/` and `compositor/`, which share the AIDL
+sources in `protocol/`. The Gradle wrapper pins the build; Android plugins and platform
 dependencies belong to the consuming module. Core uses platform Java APIs
 and a native process boundary, not a second Linux kernel.
 
@@ -16,14 +16,58 @@ not a prerequisite for using Linux tools.
 | Owner | Boundary |
 | --- | --- |
 | Core | Android APK, environment, process supervision, distribution data, platform bridge and administration |
-| Compositor (future APK) | Wayland endpoints, rendering, input and Android task/window association |
+| Compositor | Wayland server, rendering, input and Android task/window association |
 | Launcher (future APK) | Android package discovery, presentation and user launch requests |
 | Installer (future) | Provisioning, setup and recovery UI; no runtime ownership |
 
-Future APKs must not share a UID or read Core's data directory. Use an
-authenticated, versioned Binder contract for catalog metadata, launch
-requests, lifecycle events and scoped file descriptors. Do not export a
-general shell. No cross-APK API is published yet.
+The apps have distinct UIDs. Core verifies the provider signature, binds
+the signature-protected display service and passes a listening Unix socket
+FD over versioned Binder. Wayland clients connect to `wayland-0` in Core's
+private runtime directory. Binder does not transport frames or shell input.
+The independent graphical PTY belongs to Core, as does the private session
+D-Bus daemon. Compositor maps xdg toplevels to non-exported document
+Activities and composites child surfaces in software. A visible Core can
+delegate activity starts to the bound provider. Only Compositor creates
+window intents; Core posts pending actions with its own notification grant.
+Without that grant, windows remain reachable through Sessions.
+
+Core's Android label is Linoid. It publishes system shortcuts, not a home
+screen replacement. A private activity alias accepts a catalog ID, never a
+guest command. The profile and desktop ID are resolved again on launch,
+using the same XDG precedence, visibility and command checks as Applications.
+The active service observes desktop directories and republishes changes.
+Launcher confirmation is requested only from the visible UI.
+
+The compatibility supervisor starts a private Fedora PulseAudio daemon with
+pipe source/sink modules and a local native socket. ALSA uses its PulseAudio
+plugin. Core streams 48 kHz PCM to AudioTrack, and a libpulse subscription
+tracks live unmuted source demand for AudioRecord. The optional microphone
+foreground service type is added only after a visible user action and the
+Android grant. This is a session-level convenience, not an independent
+permission boundary between processes sharing the app UID.
+
+The compositor configures maximized toplevels and selects server-side
+decoration when clients negotiate `xdg-decoration`. Android supplies the
+window controls. Applications can still draw their own chrome. Buffer
+presentation and pointer coordinates share the committed XDG window
+geometry, excluding client shadows. Activity stop/start signals suspended
+state to xdg-shell v6 clients and pauses/resumes frame callbacks for the
+window tree, including older clients. Focus loss alone is not minimization;
+no process or sibling toplevel is stopped. A normal close is an XDG
+request, while explicit force-close disconnects the Wayland client.
+
+Each Activity owns its gesture state. Mouse mode arbitrates tap, drag and
+two-finger pan before sending buttons or smooth `wl_pointer.axis` events.
+Native touch mode instead sends `wl_touch` contacts with Android pointer IDs.
+The Wayland seat advertises touch alongside pointer and keyboard: the IME
+uses the keyboard even without physical keys. No AT-SPI setting, accessibility
+service or D-Bus override is needed. A client binding touch does not guarantee
+every widget implements touch gestures.
+
+Parented `xdg_popup` surfaces share their toplevel's Android task. The server
+uses the positioner's anchor, gravity and offset, constrains placement to the
+visible area, and hit-tests the popup stack before the toplevel. Basic grabs
+support outside dismissal, not full desktop grab or focus semantics.
 
 ## Execution constraints
 
@@ -124,8 +168,7 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   shell and compatible dynamic programs, including many Bash redirects.
   `exec.c` uses the same translation and the packaged loader for common
   exec/spawn functions and shebangs. Android device, procfs and sysfs paths
-  remain native. DNF and the RPM
-  helpers use explicit package paths instead. Calls inside libc, direct
+  remain native. DNF uses an explicit installroot. Calls inside libc, direct
   syscalls, absolute symlinks and unhandled operations are not virtualized.
   This is compatibility, not isolation. The isolated Fedora image is unchanged.
 - `paths.c` only consults `htop.c` for denied read-only requests from
@@ -146,13 +189,17 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   `PackagesPane` reads DNF's JSON repository list. An app-private selection
   file controls which of two pinned Fedora sources `packages.bash` adds
   on each invocation. It contains no URLs or executable shell code.
-- `packages.bash` uses DNF5's installroot for queries and dependency
-  resolution. RPM cannot chroot under the app UID. Instead, a verified
-  `/usr` payload is relocated under the physical `opt/linoid` prefix.
-  RPM's test and install use the extracted database without scripts,
-  triggers, capabilities or plugins. `rpm-path.c` is loaded only by the
-  RPM helper: directory ancestors that permit search but not reading
-  can be traversed using `O_PATH` without listing them. If storage refuses
+- `packages.bash` checks signatures and preflights each payload against
+  the Fedora tree. Only `/usr`, `/etc`, `/var`, `/run` and `/opt` payloads
+  are accepted. Existing symlink ancestors and conflicting local files
+  stop the transaction. RPM 6 uses ordinary paths in the database; its
+  `ensureDir` directory walk starts at an FD for the private root via
+  `rpm-path.c`. Guest absolute symlinks become relative. Both `--test`
+  and install use `libpaths` for metadata and free-space checks and skip
+  scripts, triggers, sysusers, file capabilities and plugins. The app
+  retains its UID. When DNF requests an identical legacy relocated build
+  for an unsatisfied file dependency it can be registered at normal paths;
+  old `/opt/linoid` files are not deleted. If storage refuses
   hard links between RPM 6 staging names, the helper exclusively creates
   independent destinations. RPM writes and verifies the first inode after
   requesting links, so copies must wait for the final `futimens` call.
@@ -173,7 +220,7 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   command channel or command replay. Detached console children are outside
   the session and are not contained.
 - `core/systemd` implements a console user manager, not PID 1. The supervisor
-  starts it in a separate session and stops it with Bash. Same-UID clients
+  starts it in a separate session and stops it with the runtime. Same-UID clients
   use sd-bus on `$XDG_RUNTIME_DIR/systemd/private`. `ServicePane` invokes
   the packaged clients off the UI thread. `ServiceUnit` parses the list
   and `show` properties, keeping load errors distinct from process state.
@@ -203,8 +250,10 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   `Workload` accepts foreground executables under `/etc/linoid/services`
   and simple `.desktop` entries from `/usr/share/applications`, limited to
   programs in `/usr/bin` without parameters except optional file/URL field
-  codes. Core runs these without a shell, only inside the isolated root.
-  No isolated service autostart, graphical display or general desktop-entry parser.
+  codes. Isolated launches execute the path directly. In compatibility
+  mode the graphics supervisor looks up a basename, using the same loader
+  and shebang bridge as the console. Desktop commands are never evaluated
+  as shell source. No isolated graphical display or general desktop-entry parser.
 - `AndroidBridge` exports a versioned, read-only launch snapshot as
   `LINOID_BRIDGE_VERSION`, `LINOID_ANDROID_API` and, when available,
   `LINOID_BATTERY_PERCENT`. `AndroidAccess` separates install-time service

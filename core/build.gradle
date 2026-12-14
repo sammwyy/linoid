@@ -29,6 +29,9 @@ android {
     }
 
     sourceSets.main {
+        aidl.srcDir rootProject.file('protocol/src/main/aidl')
+        jniLibs.srcDir layout.buildDirectory.dir("$payload/desktop/lib")
+        assets.srcDir layout.buildDirectory.dir("$payload/desktop/assets")
         assets.srcDir layout.buildDirectory.dir("$payload/fedora/assets")
         assets.srcDir layout.buildDirectory.dir('terminal')
         jniLibs.srcDirs layout.buildDirectory.dir("$payload/fedora/lib"), layout.buildDirectory.dir("$payload/native")
@@ -37,6 +40,7 @@ android {
         jniLibs.srcDir layout.buildDirectory.dir("$payload/systemd/lib")
         assets.srcDir layout.buildDirectory.dir("$payload/systemd/assets")
     }
+    buildFeatures.aidl = true
     packaging.jniLibs {
         useLegacyPackaging = true
         keepDebugSymbols += ['**/*.so']
@@ -107,12 +111,23 @@ tasks.register('userManager', Exec) {
             linuxCompiler('g++'), new File(output, "lib/$abi")
 }
 
+tasks.register('desktopClients', Exec) {
+    dependsOn 'consoleLibc'
+    def output = layout.buildDirectory.dir("$payload/desktop").get().asFile
+    inputs.dir file('desktop')
+    inputs.file rootProject.file('protocol/wayland.py')
+    outputs.dir output
+    commandLine 'python3', file('desktop/build.py'), triple, linuxCompiler('gcc'), output, abi
+}
+
 tasks.named('preBuild') {
+    dependsOn 'desktopClients'
     dependsOn 'fedora', 'supervisor', 'terminalAssets'
     dependsOn support, 'userManager'
 }
 
 dependencies {
+    implementation 'com.caverock:androidsvg-aar:1.4'
     implementation 'androidx.drawerlayout:drawerlayout:1.2.0'
     implementation 'androidx.core:core:1.15.0'
     testImplementation 'junit:junit:4.13.2'

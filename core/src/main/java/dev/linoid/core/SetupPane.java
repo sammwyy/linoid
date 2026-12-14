@@ -31,14 +31,13 @@ final class SetupPane {
         LinearLayout brand = ui.row();
         ui.icon(brand, Icon.TERMINAL, MINT, 40).setBackground(ui.fill(INK, 13));
         ui.space(brand, 11);
-        ui.expand(ui.text(brand, "Linoid Core", 19, INK, true));
+        ui.expand(ui.text(brand, app.getString(R.string.app_name), 19, INK, true));
         ui.text(brand, app.accessStep ? "2 / 2" : "1 / 2", 15, TEAL, true);
         body.addView(brand);
         ui.space(body, 22);
         if (app.accessStep) {
             ui.text(body, "Android access", 28, INK, true);
             ui.space(body, 6);
-            ui.text(body, "Choose how " + app.draft + " uses Android. Optional access can be skipped.", 15, SUB, false);
             app.access = new AndroidAccess(app, body);
             username = null;
             kernel = image = null;
@@ -82,7 +81,6 @@ final class SetupPane {
     private EditText profile(LinearLayout body, Ui ui) {
         ui.text(body, "Set up Fedora", 30, INK, true);
         ui.space(body, 6);
-        ui.text(body, "Fedora 44 Minimal is included. No download, Android root or kernel changes are needed.", 15, SUB, false);
         ui.space(body, 18);
         LinearLayout profile = ui.card(body);
         ui.text(profile, "Linux username", 15, INK, true);
@@ -111,7 +109,7 @@ final class SetupPane {
         username.setText(app.draft);
         username.setSelection(username.length());
         ui.space(profile, 6);
-        ui.text(profile, "This profile sets your prompt and home, not your Android UID. Profiles share files and permissions.", 13, SUB, false);
+        ui.text(profile, "Profiles share files and permissions.", 13, SUB, false);
         return username;
     }
 
@@ -142,9 +140,8 @@ final class SetupPane {
         boolean supported = core.report != null && core.report.probe().supported();
         boolean blocked = app.prefs.getBoolean("strict", false) && !supported;
         if (kernel != null && core.report != null) {
-            update(kernel, supported ? "Isolation available for testing. Startup verifies filesystem access."
-                    : "Compatibility mode  /  " + core.report.probe().reason()
-                            + ". Only run trusted commands.");
+            update(kernel, supported ? "Isolation supported"
+                    : "Not isolated. Only run trusted commands.");
         }
         if (image != null) update(image, core.fedora.installed() ? "Fedora files ready" : "Fedora will be unpacked on this device");
         progress.setVisibility(active ? View.VISIBLE : View.GONE);

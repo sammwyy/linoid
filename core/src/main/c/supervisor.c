@@ -23,7 +23,10 @@
 static bool isolated;
 static pid_t shell;
 static pid_t manager;
+static pid_t bus;
+static pid_t audio;
 static int master;
+static int graphics = -1;
 
 static void fail(const char *step) {
     perror(step);
@@ -116,9 +119,97 @@ static void launch(int input, const char *program) {
 }
 
 static bool owned(pid_t pid) {
-    if (pid <= 1 || pid == getpid() || pid == manager) return false;
+    if (pid <= 1 || pid == getpid() || pid == manager || pid == bus || pid == audio) return false;
     pid_t sid = getsid(pid);
+    if (graphics >= 0) return sid == getpid();
     return isolated || sid == shell || (manager > 0 && sid == manager);
+}
+
+static void start_bus(void) {
+    const char *binary = getenv("LINOID_DBUS");
+    if (isolated || !binary) return;
+    int ready[2];
+    if (pipe2(ready, O_CLOEXEC)) return;
+    pid_t parent = getpid();
+    bus = fork();
+    if (bus) {
+        close(ready[1]);
+        struct pollfd wait = {ready[0], POLLIN, 0};
+        char address[256] = {0};
+        if (poll(&wait, 1, 2000) > 0 && read(ready[0], address, sizeof(address) - 1) > 0 &&
+                !strncmp(address, "unix:path=", 10)) fprintf(stderr, "BUS Running\n");
+        else fprintf(stderr, "BUS Unavailable\n");
+        close(ready[0]);
+        return;
+    }
+    parent_death(parent);
+    close(ready[0]);
+    int fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (setsid() < 0 || fd < 0 || dup2(fd, 0) < 0 || dup2(ready[1], 1) < 0 || dup2(fd, 2) < 0) _exit(125);
+    execl(getenv("LOADER"), "ld.so", "--library-path", getenv("LINOID_LIBRARIES"), "--preload",
+          getenv("LINOID_PRELOAD"), "--argv0", "dbus-daemon", binary, "--nofork", "--nopidfile",
+          "--print-address=1", "--config-file", getenv("LINOID_DBUS_CONFIG"), (char *)NULL);
+    _exit(126);
+}
+
+static void start_audio(void) {
+    const char *binary = getenv("LINOID_PULSE"), *dir = getenv("PULSE_RUNTIME_PATH");
+    if (isolated || !binary || !dir) return;
+    pid_t parent = getpid();
+    audio = fork();
+    if (audio) return;
+    parent_death(parent);
+    int fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (setsid() < 0 || fd < 0 || dup2(fd, 0) < 0 || dup2(fd, 1) < 0 || dup2(fd, 2) < 0) _exit(125);
+    char modules[4096], config[4096], library[8192];
+    if (snprintf(modules, sizeof(modules), "%s/lib", dir) >= (int)sizeof(modules) ||
+        snprintf(config, sizeof(config), "%s/start.pa", dir) >= (int)sizeof(config) ||
+        snprintf(library, sizeof(library), "%s:%s", modules, getenv("LINOID_LIBRARIES")) >= (int)sizeof(library))
+        _exit(125);
+    execl(getenv("LOADER"), "ld.so", "--library-path", library, "--preload", getenv("LINOID_PRELOAD"),
+          "--argv0", "pulseaudio", binary, "--daemonize=no", "--high-priority=no", "--realtime=no",
+          "--use-pid-file=no", "--disable-shm=yes", "--exit-idle-time=-1", "--disallow-module-loading=yes",
+          "--disallow-exit=yes", "--log-target=stderr", "-p", modules, "-n", "-F", config, (char *)NULL);
+    _exit(126);
+}
+
+static void graphical_client(const char *name) {
+    if (!*name || strlen(name) > 180 || name[0] == '.' ||
+            strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.+") != strlen(name)) return;
+    char file[4096];
+    const char *dirs[] = {getenv("LIBS"), getenv("LINOID_ROOT"), getenv("LINOID_ROOT")};
+    const char *paths[] = {"bin", "usr/bin", "opt/linoid/bin"};
+    struct stat st;
+    for (unsigned i = 0; i < 3; i++) {
+        if (snprintf(file, sizeof(file), "%s/%s/%s", dirs[i], paths[i], name) >= (int)sizeof(file)) return;
+        if (stat(file, &st) == 0 && S_ISREG(st.st_mode)) break;
+        if (i == 2) { fprintf(stderr, "Missing graphical executable: %s\n", name); return; }
+    }
+    pid_t parent = getpid();
+    pid_t child = fork();
+    if (child < 0) { perror("launch graphical application"); return; }
+    if (child) { fprintf(stderr, "RUN %d %s\n", child, name); return; }
+    parent_death(parent);
+    if (dup2(graphics, 0) < 0 || dup2(graphics, 1) < 0 || dup2(graphics, 2) < 0) _exit(125);
+    signal(SIGPIPE, SIG_DFL);
+    // Desktop launchers may be scripts. Use the same shebang-aware exec
+    // bridge as the terminal; never interpolate an entry into shell code.
+    char magic[2];
+    int fd = open(file, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) fail("open graphical application");
+    bool script = read(fd, magic, sizeof(magic)) == 2 && !memcmp(magic, "#!", 2);
+    close(fd);
+    if (script) {
+        char bash[4096];
+        if (snprintf(bash, sizeof(bash), "%s/libbash.so", getenv("PAYLOAD")) >= (int)sizeof(bash)) _exit(126);
+        execl(getenv("LOADER"), "ld.so", "--library-path", getenv("LINOID_LIBRARIES"),
+              "--preload", getenv("LINOID_PRELOAD"), "--argv0", "bash", bash,
+              "--noprofile", "--norc", "-c", "exec \"$1\"", "linoid", file, (char *)NULL);
+        fail("launch graphical script");
+    }
+    execl(getenv("LOADER"), "ld.so", "--library-path", getenv("LINOID_LIBRARIES"),
+          "--preload", getenv("LINOID_PRELOAD"), "--argv0", name, file, (char *)NULL);
+    fail("launch graphical application");
 }
 
 static void start_manager(void) {
@@ -289,6 +380,7 @@ static bool request(char *line) {
             type("\003", 1);
             break;
         case 'R': {
+            if (graphics >= 0) { graphical_client(line + 1); break; }
             if (!isolated || line[1] != '/') break;
             pid_t child = fork();
             if (child < 0) perror("launch");
@@ -307,7 +399,20 @@ static bool request(char *line) {
     return true;
 }
 
-static int supervise(void) {
+static pid_t open_shell(int slave) {
+    pid_t parent = getpid();
+    pid_t child = fork();
+    if (child < 0) fail("fork Bash");
+    if (!child) {
+        parent_death(parent);
+        if (setsid() < 0 || ioctl(slave, TIOCSCTTY, 0)) fail("controlling terminal");
+        launch(slave, NULL);
+    }
+    fprintf(stderr, "SHELL %d\n", child);
+    return child;
+}
+
+static int supervise(bool graphical) {
     if (prctl(PR_SET_DUMPABLE, 0)) fail("protect control descriptors");
     master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC | O_NONBLOCK);
     if (master < 0 || grantpt(master) || unlockpt(master)) fail("open PTY");
@@ -316,18 +421,18 @@ static int supervise(void) {
     int slave = open(path, O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (slave < 0) fail("open PTY slave");
     resize(24, 80);
-    start_manager();
-    pid_t parent = getpid();
-    shell = fork();
-    if (shell < 0) fail("fork Bash");
-    if (!shell) {
-        parent_death(parent);
-        if (setsid() < 0 || ioctl(slave, TIOCSCTTY, 0)) fail("controlling terminal");
-        launch(slave, NULL);
+    if (graphical) {
+        if (setsid() < 0 || ioctl(slave, TIOCSCTTY, 0)) fail("graphical terminal");
+        graphics = slave;
+        fprintf(stderr, "DISPLAY %s\n", path);
+    } else {
+        start_bus();
+        start_audio();
+        start_manager();
+        shell = open_shell(slave);
+        close(slave);
     }
-    close(slave);
     signal(SIGPIPE, SIG_IGN);
-    fprintf(stderr, "SHELL %d\n", shell);
     char buffer[4096];
     size_t used = 0;
     struct pollfd sources[] = {{STDIN_FILENO, POLLIN, 0}, {master, POLLIN, 0}};
@@ -337,11 +442,28 @@ static int supervise(void) {
         while ((exited = waitpid(-1, &status, WNOHANG)) > 0) {
             int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
             fprintf(stderr, "EXIT %d %d\n", exited, code);
+            if (exited == audio) {
+                audio = 0;
+                fprintf(stderr, "Audio server exited (%d)\n", code);
+            }
+            if (exited == bus) {
+                bus = 0;
+                fprintf(stderr, "BUS Stopped\n");
+                fprintf(stderr, "Session bus exited (%d)\n", code);
+            }
             if (exited == manager) {
                 fprintf(stderr, "User manager exited (%d)\n", code);
                 manager = 0;
             }
             if (exited == shell) {
+                if (!isolated && getenv("LINOID_KEEP_RUNTIME") && code == 0) {
+                    int next = open(path, O_RDWR | O_NOCTTY | O_CLOEXEC);
+                    if (next < 0) fail("reopen PTY");
+                    shell = open_shell(next);
+                    close(next);
+                    sources[1].fd = master;
+                    continue;
+                }
                 stop_manager();
                 if (!isolated) processes(SIGKILL);
                 while (copy_output()) {}
@@ -366,6 +488,9 @@ static int supervise(void) {
         }
     }
 stop:
+    if (graphical) signal(SIGHUP, SIG_IGN);
+    if (bus > 0) kill(bus, SIGTERM);
+    if (audio > 0) kill(audio, SIGTERM);
     close(master);
     stop_manager();
     processes(SIGTERM);
@@ -377,7 +502,8 @@ stop:
 int main(int argc, char **argv) {
     if (argc != 2 || getuid() == 0 || geteuid() != getuid() || getgid() == 0) return 126;
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) fail("no_new_privs");
-    if (!strcmp(argv[1], "console")) return supervise();
+    if (!strcmp(argv[1], "console")) return supervise(false);
+    if (!strcmp(argv[1], "graphics") && getenv("LINOID_LIBRARIES")) return supervise(true);
     if (strcmp(argv[1], "isolated") && strcmp(argv[1], "probe")) return 126;
     isolated = true;
     namespaces();
@@ -387,7 +513,7 @@ int main(int argc, char **argv) {
     if (init == 0) {
         parent_death(0); // The parent is outside the new PID namespace.
         enter_root();
-        return supervise();
+        return supervise(false);
     }
     int status;
     if (waitpid(init, &status, 0) < 0) fail("wait init");
