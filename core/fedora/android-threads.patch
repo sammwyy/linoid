@@ -41,3 +41,15 @@
 +      cbaud (k_termios.c_cflag) == __BOTHER)
 +    return INLINE_SYSCALL_ERROR_RETURN_VALUE (EINVAL);
 +  cmd += TCSETS;
+--- a/sysdeps/unix/sysv/linux/faccessat.c
++++ b/sysdeps/unix/sysv/linux/faccessat.c
+@@ -29,6 +29,1 @@
+-  int ret = INLINE_SYSCALL_CALL (faccessat2, fd, file, mode, flag);
+-#if __ASSUME_FACCESSAT2
+-  return ret;
+-#else
+-  if (ret == 0 || errno != ENOSYS)
+-    return ret;
++  /* Use glibc's legacy access checks on Android app kernels.  */
+@@ -74,1 +69,0 @@
+-#endif /* !__ASSUME_FACCESSAT2 */

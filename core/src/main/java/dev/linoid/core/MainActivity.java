@@ -44,7 +44,7 @@ public final class MainActivity extends Activity {
     final ExecutorService files = Executors.newSingleThreadExecutor();
     private DrawerLayout drawer;
     private ScrollView drawerView;
-    private LinearLayout frame, menu;
+    private LinearLayout inset, frame, menu;
     private TerminalPane terminal;
     private FilesPane browser;
     private boolean setup;
@@ -95,7 +95,7 @@ public final class MainActivity extends Activity {
             draft = state.getString("draft", "");
         }
         if (stack.isEmpty()) stack.push(Page.OVERVIEW);
-        LinearLayout inset = ui.column();
+        inset = ui.column();
         inset.setBackgroundColor(PAPER);
         inset.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()
@@ -115,10 +115,15 @@ public final class MainActivity extends Activity {
         drawer.addView(drawerView, new DrawerLayout.LayoutParams(ui.dp(292), -1, Gravity.START));
         inset.addView(drawer, -1, -1);
         setContentView(inset);
-        getWindow().getInsetsController().setSystemBarsAppearance(
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        appearance(false);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+    }
+
+    private void appearance(boolean dark) {
+        inset.setBackgroundColor(dark ? NIGHT : PAPER);
+        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : mask, mask);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -251,6 +256,7 @@ public final class MainActivity extends Activity {
         if (core == null) return;
         dispose();
         if (core.username().isEmpty() || (setup && !core.running())) {
+            appearance(false);
             drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
             new SetupPane(this, ui.content(frame));
             return;
@@ -258,17 +264,24 @@ public final class MainActivity extends Activity {
         setup = false;
         drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
         Page page = stack.peek();
+        boolean shell = page == Page.TERMINAL;
+        appearance(shell);
+        int ink = shell ? 0xffdfeaf3 : INK;
         navigation(page);
         LinearLayout header = ui.row();
-        ui.pad(header, 6, 4);
-        ui.tool(header, Icon.MENU, "Menu", () -> {
+        ui.pad(header, 6, shell ? 0 : 4);
+        ui.tool(header, Icon.MENU, "Menu", ink, () -> {
             getWindow().getInsetsController().hide(WindowInsets.Type.ime());
             drawer.openDrawer(drawerView);
         });
         ui.space(header, 4);
-        ui.expand(ui.text(header, page.title, 21, INK, true));
+        ui.expand(ui.text(header, page.title, shell ? 17 : 21, ink, true));
+        if (shell) {
+            ui.tool(header, Icon.FONT, "Terminal display", ink, () -> terminal.displayOptions(header));
+            ui.tool(header, Icon.KEYBOARD, "Toggle keyboard", ink, () -> terminal.toggleKeyboard());
+        }
         if (page == Page.OVERVIEW) ui.tool(header, Icon.SETTINGS, "Settings", () -> navigate(Page.SETTINGS));
-        else ui.tool(header, Icon.BACK, "Back", this::back);
+        else ui.tool(header, Icon.BACK, "Back", ink, this::back);
         frame.addView(header, -1, -2);
         LinearLayout panel = ui.column();
         frame.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));

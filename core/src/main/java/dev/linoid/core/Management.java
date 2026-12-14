@@ -119,6 +119,29 @@ final class Management {
     }
 
     private void workloads(boolean services) {
+        if (!services && core.running() && core.backend == RuntimePolicy.Backend.CONSOLE) {
+            ui.item(body, Icon.TERMINAL, "Open terminal", "Install compatible tools with dnf install NAME",
+                    () -> app.navigate(Page.TERMINAL));
+            ui.text(ui.card(body), "Run trusted commands only. These programs share Core's Android identity. Graphical apps need a display server.", 14, SUB, false);
+            ui.title(body, "INSTALLED COMMANDS");
+            app.files.execute(() -> {
+                try {
+                    List<GuestFiles.Entry> commands = GuestFiles.list(core.fedora.root, "opt/linoid/bin");
+                    app.runOnUiThread(() -> {
+                        if (!body.isAttachedToWindow()) return;
+                        for (var entry : commands) {
+                            if (entry.directory() || !entry.name().matches("[a-zA-Z0-9_][a-zA-Z0-9_.+-]*")) continue;
+                            ui.code(ui.card(body), "run " + entry.name());
+                        }
+                    });
+                } catch (Exception error) {
+                    app.runOnUiThread(() -> {
+                        if (body.isAttachedToWindow()) ui.text(body, "No accessible /opt/linoid/bin directory", 14, SUB, false);
+                    });
+                }
+            });
+            return;
+        }
         if (!core.running() || core.backend != RuntimePolicy.Backend.ISOLATED) {
             ui.text(ui.card(body), "Requires an isolated Fedora session. Compatibility mode supports Bash jobs, not system workloads.", 15, INK, false);
             ui.item(body, Icon.ACTIVITY, "Processes", "Inspect current jobs", () -> app.navigate(Page.PROCESSES));

@@ -26,9 +26,9 @@ Both modes run ARM64 code directly, not through PRoot.
 | --- | --- | --- |
 | Identity | Guest UID 0 mapped to Core | Android app UID |
 | Files | Private Fedora root | Home in Fedora, Android filesystem view |
-| Programs | Fedora image executables | Packaged Bash and selected utilities |
+| Programs | Fedora image executables | Bash, coreutils, compatible dynamic ELF and Bash scripts |
 | Process control | Private PID namespace | Terminal session |
-| Package database | Fedora RPM database | Selected RPM queries |
+| Package database | Fedora RPM database | DNF5 queries, downloads and restricted RPM installs |
 
 **Only run trusted commands in the console.** It shares Core's app sandbox,
 including access to Core's own files. Turn on **Require isolation** before
@@ -39,20 +39,50 @@ No active shell, command or service migrates between modes.
   and an optional shortcut keyboard. Try `uname -m`, `ls /`, `rpm -q bash`
   or `printenv LINOID_ANDROID_API`. In compatibility mode only selected
   commands understand guest paths. Use `$LINOID_ROOT` for redirects and
-  absolute globs. RPM installation and DNF are not supported in this mode.
+  absolute globs. Tap **Aa** to change font size or hide the extra keys
+  without losing the session. The keyboard icon toggles the Android IME.
 - **Processes** lists visible jobs with PID and memory usage, and offers
   termination. **Filesystem** opens at `/`. Tap the magnifier to filter the
   directory, `+` to create a file or folder, and a file to preview it.
   The browser does not follow symbolic links.
 - **Kernel**, **Bridge** and **Logs** show host capabilities, Android values
-  exposed at launch and recent session diagnostics. **Services** and
-  **Applications** require the isolated environment.
+  exposed at launch and recent session diagnostics. **Applications**
+  lists added commands in console mode. Service and desktop entry launch
+  require the isolated environment.
 - Leave the activity to keep a running session in a foreground service.
   **Stop** pauses startup across launches until **Start**. Configure
   **Start on open** in Settings. Android may stop the app; closing
   the UI is not a guarantee of persistence. There is no automatic boot start.
 
 <img src="docs/core-overview.png" width="260" alt="Core overview on an ARM64 phone without user and PID namespaces"> <img src="docs/core-files.png" width="260" alt="Fedora filesystem with inline path and search controls">
+
+## Installing console applications
+
+```sh
+dnf list --installed coreutils
+dnf makecache
+dnf search tree
+dnf install --assumeno tree
+dnf install tree
+rpm -q tree
+tree --version
+```
+
+Core uses Android's network and DNS, Fedora's CA bundle and the official
+Fedora 44 release and updates repositories. Initial metadata can take tens
+of MiB. DNF5 resolves and downloads strong dependencies. The `dnf install`
+shell function checks Fedora 44 signatures and performs an additive,
+relocated RPM transaction under `/opt/linoid`, not a privileged DNF
+transaction. `--assumeno` downloads and checks without installing. For
+offline installs supply all signed packages together as `./file.rpm`
+arguments in the current directory. `dnf list --installed` reads RPM's
+database; DNF history does not record these RPM transactions.
+
+Use `run PROGRAM [ARGS...]` or type the name at the Bash prompt. Apps
+requiring system paths outside `/usr`, system scriptlets, privileged
+operations, arbitrary interpreters, hard links or a display may not work.
+No base upgrades or removal. This is not a general replacement for Fedora
+package management. Do not stop Core during an RPM transaction.
 
 ## Build and install
 

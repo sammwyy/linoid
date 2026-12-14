@@ -7,9 +7,12 @@ window.addEventListener('message', event => {
         fontFamily: 'monospace', fontSize: config.font, lineHeight: 1.12,
         cursorBlink: true, scrollback: config.lines, allowProposedApi: false,
         theme: {
-            background: '#0f1c29', foreground: '#e4edf3', cursor: '#95f1cf',
-            green: '#8bdfb3', brightGreen: '#95f1cf', blue: '#72b4ff',
-            red: '#ff8279', yellow: '#ffda8b', selectionBackground: '#31516b'
+            background: '#0c1118', foreground: '#e4edf3', cursor: '#95f1cf',
+            black: '#222b39', red: '#ff8279', green: '#8bdfb3', yellow: '#ffda8b',
+            blue: '#72b4ff', magenta: '#d39bff', cyan: '#63d7df', white: '#d3deec',
+            brightBlack: '#8797aa', brightRed: '#ff9e98', brightGreen: '#95f1cf',
+            brightYellow: '#ffe397', brightBlue: '#96caff', brightMagenta: '#e4b8ff',
+            brightCyan: '#91edf8', brightWhite: '#ffffff', selectionBackground: '#31516b'
         }
     });
     const fit = new FitAddon.FitAddon();
@@ -28,6 +31,10 @@ window.addEventListener('message', event => {
     channel.onmessage = ({ data }) => {
         if (data[0] === 'O') terminal.write(data.slice(1));
         if (data[0] === 'F') terminal.focus();
+        if (data[0] === 'S') {
+            terminal.options.fontSize = Number(data.slice(1));
+            fit.fit();
+        }
         if (data[0] === 'R') {
             live = false;
             terminal.reset();

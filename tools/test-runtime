@@ -33,6 +33,11 @@ def session(mode, cwd, env):
         commands += [
             "Icd /; pwd; cat /etc/os-release; rpm -q bash; cd",
             "I[[ $PWD == $HOME ]] && echo home-ok",
+            "Idnf --version; dnf list --installed coreutils; dnf repolist",
+            "Irun arch; echo abc | awk '{print toupper($0)}'; bash -c 'echo child-$BASH_VERSION'",
+            "Iprintf '#!/bin/bash\\necho script-ok\\n' > sample; run ./sample",
+            "Idnf remove bash || echo protected-base",
+            "Iecho invalid > broken.rpm; dnf install -y ./broken.rpm || echo rejected-rpm",
         ]
     commands.append("Iexit 0")
     with subprocess.Popen([supervisor, mode], cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -53,6 +58,10 @@ def session(mode, cwd, env):
     else:
         assert f"UID={os.getuid()}" in output
         assert "ID=fedora" in output and "bash-5." in output and "\nhome-ok\n" in output
+        assert "dnf5 version" in output and "coreutils." + platform.machine() in output
+        assert "repo id" in output and "\nABC\n" in output and "child-5." in output and "\nscript-ok\n" in output
+        assert "\nprotected-base\n" in output and "\nrejected-rpm\n" in output
+        assert "RPM verification failed:" in output and not list(root.glob("tmp/linoid-dnf.*"))
 
 
 subprocess.run(["python3", repo / "core/fedora/package.py", arch, base], check=True)

@@ -55,9 +55,29 @@ In the installed app, `tty` returned `/dev/pts/27`, `stty size` reported
 DNF5. The file browser opened directly at `/`; tapping the magnifier and
 typing `home` narrowed the list to one directory. Closing search restored
 the list. Back from `/home` returned to `/`, then Overview.
-The subsequent profile build displayed the setup screen with compatibility
-mode and detected the existing Fedora tree. ADB disconnected before the
-profile submission and updated reconnect/Stop test could be verified.
+After reconnecting, the custom profile started in `/home/sammy` with its
+own prompt. The dark terminal no longer has a separate PID row. With the
+IME and extra keys open, changing Aa from 10 to 11 px changed `stty size`
+from `24 57` to `20 52` in the same session. The smaller setting was
+restored. `tree -C` rendered color in the terminal.
+
+### Native console packages
+
+The phone ran `dnf5 --version` (5.4.9.0), `dnf list --installed coreutils`
+(9.10-5.fc44.aarch64), `curl` over HTTPS, `dnf makecache` (34.6 MiB for
+Fedora and 9.1 MiB for updates) and `dnf info tree`. The original RPM
+directory walk failed on search-only Android ancestors; the logical
+`/data/user/0` alias still failed even with search-only descriptors.
+Using the physical prefix and the RPM directory helper installed
+`tree-2.2.1-4.fc44.aarch64`. `rpm -q tree`, `dnf list --installed tree`
+and `tree --version` succeeded under Core's UID without an APK change
+between download and launch.
+
+An interactive `dnf install fastfetch` originally waited with no visible
+confirmation after verification. With the explicit prompt, answering `y`
+installed both `fastfetch-2.68.1-1.fc44.aarch64` and its dependency
+`yyjson-0.12.0-2.fc44.aarch64`. `fastfetch --version` and the kernel,
+uptime and memory modules ran on the phone.
 
 To reproduce, select the intended device with `ANDROID_SERIAL`, run
 `tools/device install`, complete setup in Automatic mode, press Stop and
@@ -83,5 +103,9 @@ provide these security properties.
 root. Fedora 44 Bash ran as the calling UID in console mode and as guest UID
 0 mapped to UID 1000 in isolated mode. `CapEff` was zero, an absolute link
 to a host executable was unreachable, and the RPM database returned
-`bash-5.3.9-3.fc44.x86_64`. DNF5 reported 5.4.9.0. This verifies neither
-package installation nor Android namespace support.
+`bash-5.3.9-3.fc44.x86_64`. DNF5 reported 5.4.9.0. The console test also
+rejects malformed local RPMs. Separate online checks in a disposable host
+tree verified and installed `jq` with `oniguruma` and ran `jq --version`
+(1.8.1). An offline test with signed `fastfetch` and `yyjson` RPMs
+cancelled once, then installed both and ran `fastfetch --version` (2.68.1).
+The host DNF alias files produced warnings for unavailable host plugins.

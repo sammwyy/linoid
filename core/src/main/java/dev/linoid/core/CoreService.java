@@ -146,6 +146,13 @@ public final class CoreService extends Service {
     private void launch(RuntimePolicy.Backend selected, String reason) {
         try {
             boolean isolated = selected == RuntimePolicy.Backend.ISOLATED;
+            if (!isolated) {
+                try {
+                    bridge.startResolver();
+                } catch (IOException unavailable) {
+                    Log.w("Linoid", "Android DNS unavailable", unavailable);
+                }
+            }
             Session started = new Session(fedora.start(isolated, bridge.snapshot(), profile));
             main.post(() -> {
                 backend = selected;
@@ -243,6 +250,7 @@ public final class CoreService extends Service {
     }
 
     private void finish(String message) {
+        bridge.stopResolver();
         if (destroyed) return;
         mode = null;
         record(message, false);
@@ -252,6 +260,7 @@ public final class CoreService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        bridge.stopResolver();
         if (session != null && session.process.isAlive()) shutdown(session);
         worker.shutdown();
         super.onDestroy();

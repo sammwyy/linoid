@@ -87,7 +87,8 @@ def package(arch, output, android):
             executable(name, "usr/lib64/" + name)
         (assets / "libraries").write_text(LIBS + "\n")
         with (assets / "console.rc").open("w") as rc:
-            rc.write(Path(__file__).with_name("console.bash").read_text())
+            for script in ("console.bash", "packages.bash"):
+                rc.write(Path(__file__).with_name(script).read_text() + "\n")
             for name in COMMANDS.split():
                 executable(name, "usr/bin/" + name)
                 rc.write(f'{name}() {{ __fedora {name} "$@"; }}\n')

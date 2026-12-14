@@ -57,10 +57,12 @@ final class Fedora {
         // Do not request optional restartable sequences under Android app seccomp.
         env.put("GLIBC_TUNABLES", "glibc.pthread.rseq=0");
         env.put("TERM", "xterm-256color");
+        env.put("COLORTERM", "truecolor");
         env.put("LINOID_PROFILE", profile.name());
         env.put("USER", isolated ? "root" : profile.name());
         env.put("LOGNAME", env.get("USER"));
-        env.put("PS1", profile.name() + "@fedora " + (isolated ? "# " : "$ "));
+        env.put("PS1", "\\[\\e[1;32m\\]" + profile.name() + "@fedora " + (isolated ? "# " : "$ ")
+                + "\\[\\e[0m\\]");
         env.put("HISTFILE", "");
         if (isolated) {
             if (!installed()) throw new IOException("Prepare the Fedora root first");
@@ -72,6 +74,10 @@ final class Fedora {
             env.put("LOADER", payload.resolve(compat ? "libcompat-loader.so" : "libloader.so").toString());
             env.put("LINOID_ROOT", root.toString());
             env.put("TERMINFO", root.resolve("usr/share/terminfo").toString());
+            env.put("LOCPATH", root.resolve("usr/lib/locale").toString());
+            if (compat && env.containsKey("LINOID_DNS")) {
+                env.put("LINOID_NSS", payload.resolve("libresolver.so").toString());
+            }
             Path libs = cache.resolve("console-libs");
             if (Files.exists(libs, LinkOption.NOFOLLOW_LINKS)) RootImage.removeTree(libs);
             Files.createDirectory(libs);

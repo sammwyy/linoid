@@ -54,8 +54,9 @@ app sandbox alone is not a container.
 - `console` executes a glibc loader from Android's installed native library
   directory with an explicit library search path. The signed APK contains
   Fedora ELF files named `lib*.so` for package extraction. Bash functions
-  invoke packaged tools through that loader. No Android shell, writable-code
-  execution, PRoot or root impersonation. This mode has
+  invoke packaged tools through that loader and can load compatible dynamic
+  ELF files from the private Fedora tree if Android policy permits. No
+  Android shell, PRoot or root impersonation. This mode has
   the app's full data access and Android filesystem view; session
   management is cooperative, not containment.
 - `probe` attempts namespace creation in a disposable process; it does not
@@ -91,12 +92,25 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   Fedora executables with a cross-built GNU loader and libc, not the host
   Bionic ABI. `core/fedora/build-libc` pins the source and cross compiler;
   `android-threads.patch` selects glibc's no-robust-list support and omits
-  registration at process start and fork. Process-shared robust mutexes
+  registration at process start and fork. It uses the legacy glibc access
+  checks instead of `faccessat2`. Process-shared robust mutexes
   are unsupported. The compatibility build uses standard termios, and
   ncurses without optional filesystem credential changes. `console.bash`
   maps common path arguments and exposes a subset of RPM queries against
   the extracted tree. It does not rewrite shell redirects, globbing or system
   calls. The original isolated Fedora image is unchanged.
+- `packages.bash` uses DNF5's installroot for queries and dependency
+  resolution. RPM cannot chroot under the app UID. Instead, a verified
+  `/usr` payload is relocated under the physical `opt/linoid` prefix.
+  RPM's test and install use the extracted database without scripts,
+  triggers, capabilities or plugins. `rpm-path.c` is loaded only by the
+  RPM helper: directory ancestors that permit search but not reading
+  can be traversed using `O_PATH` without listing them. This is not a
+  filesystem security boundary or a way to obtain system privileges.
+- `NameResolver` serves bounded forward lookups on a per-console local
+  socket, checking peer UID. `resolver.c` supplies glibc NSS callbacks.
+  Android handles network selection and private DNS. The app now requests
+  INTERNET; the isolated backend does not receive this socket.
 - `Session` bridges a private line protocol to the supervisor. Bash owns a
   controlling PTY in a new session. `K` carries hex-encoded terminal bytes,
   `W` resizes it, `I` submits one test line, `C` interrupts, `P` lists,
@@ -110,6 +124,8 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   into a network-blocked WebView. An origin-scoped message port carries
   keystrokes, dimensions and output; never evaluate shell output as script.
   The PTY outlives the view, which redraws from bounded output on return.
+  Changes to terminal font size and extra keys refit xterm and resize the
+  existing PTY. System bars follow the terminal's dark palette.
 - `GuestFiles` uses pinned directory descriptors and no-follow opens.
   `Workload` accepts foreground executables under `/etc/linoid/services`
   and simple `.desktop` entries from `/usr/share/applications`, limited to

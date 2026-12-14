@@ -19,12 +19,14 @@ import androidx.core.graphics.PathParser;
 final class Ui {
     static final int INK = 0xff112435, SUB = 0xff576c79, PAPER = 0xfff1f5f6, WHITE = 0xffffffff;
     static final int TEAL = 0xff066759, MINT = 0xff95f1cf, PALE = 0xffdcf5ea, RED = 0xffae382d;
-    static final int NIGHT = 0xff0f1c29, LINE = 0xffe0e7ea, BLUE = 0xff3161a1;
+    static final int NIGHT = 0xff0c1118, LINE = 0xffe0e7ea, BLUE = 0xff3161a1;
 
     enum Icon {
         MENU("M3 6H21 M3 12H21 M3 18H21"),
         HOME("M3 3H10V12H3Z M14 3H21V8H14Z M14 12H21V21H14Z M3 16H10V21H3Z"),
         TERMINAL("M4 5L11 12L4 19 M13 19H21"),
+        KEYBOARD("M2 5H22V19H2Z M5.5 9H6 M9.5 9H10 M13.5 9H14 M17.5 9H18 M5.5 12H6 M9.5 12H10 M13.5 12H14 M17.5 12H18 M8 15.5H16"),
+        FONT("M2 19L8 5L14 19 M4 14H12 M15 12Q21 9 21 14V19 M21 15Q14 14 15 18Q17 21 21 17"),
         FILES("M2 6Q2 4 4 4H10L13 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M3 10H21"),
         FILE("M5 2H14L20 8V22H5Z M14 2V8H20 M9 13H16 M9 17H14"),
         LINK("M10 13L14 9 M8 9L5 12A4 4 0 0 0 11 18L14 15 M10 7L13 4A4 4 0 0 1 19 10L16 13"),
@@ -157,7 +159,11 @@ final class Ui {
     }
 
     void tool(LinearLayout parent, Icon icon, String name, Runnable action) {
-        View button = icon(parent, icon, INK, 48);
+        tool(parent, icon, name, INK, action);
+    }
+
+    void tool(LinearLayout parent, Icon icon, String name, int color, Runnable action) {
+        View button = icon(parent, icon, color, 48);
         button.setContentDescription(name);
         click(button, action);
     }

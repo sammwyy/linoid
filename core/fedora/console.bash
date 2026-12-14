@@ -1,11 +1,68 @@
 # Android can expose the same app data as both /data/data and /data/user/0.
 __physical_root=$(builtin cd -- "$LINOID_ROOT" && builtin pwd -P)
+export RPM_CONFIGDIR="$LINOID_ROOT/usr/lib/rpm"
+export DNF5_PLUGINS_DIR="$LINOID_ROOT/usr/lib64/dnf5/plugins"
+export CURL_CA_BUNDLE="$LINOID_ROOT/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
+export SSL_CERT_FILE="$CURL_CA_BUNDLE"
+export BASH_ENV="$CONSOLE_RC"
+export LS_COLORS='di=01;34:ln=01;36:ex=01;32:or=01;31:*.rpm=01;35:*.gz=01;33:*.zip=01;33'
+
+# Keep the Android-compatible libc and terminfo first. Newly installed
+# applications can bring additional libraries without replacing Core's ABI.
+__linux_elf() {
+    local binary=$1 name=$2
+    shift 2
+    local -a opts=()
+    if [[ -n ${LINOID_NSS:-} ]]; then opts+=(--preload "$LINOID_NSS"); fi
+    "$LOADER" --library-path "$LIBS:$LINOID_ROOT/usr/lib64:$LINOID_ROOT/opt/linoid/lib64:$LINOID_ROOT/opt/linoid/lib" \
+        "${opts[@]}" --argv0 "$name" "$binary" "$@"
+}
+
+run() {
+    local name=${1:-} binary magic
+    if [[ -z $name ]]; then echo 'Usage: run PROGRAM [ARG...]' >&2; return 2; fi
+    shift
+    case "$name" in
+        "$LINOID_ROOT"/*|"$__physical_root"/*|./*|../*) binary=$name ;;
+        /*) binary="$LINOID_ROOT$name" ;;
+        */*) binary="$PWD/$name" ;;
+        *)
+            binary="$LINOID_ROOT/opt/linoid/bin/$name"
+            [[ -f $binary ]] || binary="$LINOID_ROOT/usr/bin/$name"
+            ;;
+    esac
+    if [[ ! -f $binary ]]; then
+        printf 'Fedora: program not found: %s\n' "$name" >&2
+        return 127
+    fi
+    LC_ALL=C IFS= read -r -N4 magic < "$binary" || [[ -n $magic ]] || return 126
+    case "$magic" in
+        $'\177ELF') __linux_elf "$binary" "$name" "$@" ;;
+        '#!'*)
+            local interpreter
+            IFS= read -r interpreter < "$binary" || :
+            case "$interpreter" in
+                '#!/bin/bash'|'#!/bin/sh'|'#!/usr/bin/bash'|'#!/usr/bin/env bash') bash "$binary" "$@" ;;
+                *) printf 'Unsupported script interpreter: %s\n' "$interpreter" >&2; return 126 ;;
+            esac
+            ;;
+        *) printf 'Not a supported Linux executable: %s\n' "$name" >&2; return 126 ;;
+    esac
+}
+
+command_not_found_handle() { run "$@"; }
+bash() { __linux_elf "$PAYLOAD/libbash.so" bash --noprofile --rcfile "$CONSOLE_RC" "$@"; }
+sh() { bash "$@"; }
+
+curl() { run curl "$@"; }
+awk() { run gawk "$@"; }
 
 # These are convenience paths, not a chroot. Only translate file operands.
 __fedora() {
     local program=$1 arg
     shift
     local -a args=()
+    if [[ $program == ls || $program == grep ]]; then args+=(--color=auto); fi
     for arg in "$@"; do
         case "$program" in
             cat|ls|head|tail|wc|mkdir|touch|cp|mv|rm|stat|ln|readlink|realpath|df|du|chmod|tee|rmdir|tac|find|sha256sum|md5sum)
@@ -53,6 +110,5 @@ rpm() {
             ;;
         *) echo 'Compatibility console: rpm --version, -qa, -q, -qi or -ql only.' >&2; return 2 ;;
     esac
-    RPM_CONFIGDIR="$LINOID_ROOT/usr/lib/rpm" __fedora rpm \
-        --dbpath "$LINOID_ROOT/usr/lib/sysimage/rpm" "$@"
+    __fedora rpm --dbpath "$LINOID_ROOT/usr/lib/sysimage/rpm" "$@"
 }

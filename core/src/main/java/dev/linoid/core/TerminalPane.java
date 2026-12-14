@@ -18,6 +18,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import java.io.ByteArrayInputStream;
@@ -29,6 +30,8 @@ final class TerminalPane {
     private final MainActivity app;
     private final CoreService core;
     private final Ui ui;
+    private final LinearLayout inactive;
+    private final LinearLayout keys;
     private final TextView status;
     private final TextView start;
     private final WebView web;
@@ -37,6 +40,7 @@ final class TerminalPane {
     private long cursor;
     private boolean loaded, closed;
     private TextView ctrl, alt;
+    private PopupWindow options;
 
     @SuppressLint("SetJavaScriptEnabled")
     TerminalPane(MainActivity app, LinearLayout panel) {
@@ -44,16 +48,12 @@ final class TerminalPane {
         ui = app.ui;
         core = app.core;
         panel.setBackgroundColor(NIGHT);
-        LinearLayout bar = ui.row();
-        ui.pad(bar, 12, 5);
-        bar.setBackgroundColor(0xff1c3041);
-        status = ui.text(bar, "", 13, MINT, true);
+        inactive = ui.row();
+        ui.pad(inactive, 12, 5);
+        status = ui.text(inactive, "", 13, MINT, true);
         ui.expand(status);
-        start = ui.button(bar, "Start", MINT, INK, app::toggle);
-        TextView keyboard = ui.text(bar, "Keyboard", 13, WHITE, true);
-        ui.pad(keyboard, 10, 8);
-        ui.click(keyboard, this::toggleKeyboard);
-        panel.addView(bar);
+        start = ui.button(inactive, "Start", MINT, INK, app::toggle);
+        panel.addView(inactive);
         web = new WebView(app) {
             @Override public InputConnection onCreateInputConnection(EditorInfo info) {
                 InputConnection connection = super.onCreateInputConnection(info);
@@ -104,7 +104,9 @@ final class TerminalPane {
             }
         });
         panel.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (app.prefs.getBoolean("keys", true)) shortcuts(panel);
+        keys = ui.column();
+        shortcuts(panel);
+        keys.setVisibility(app.prefs.getBoolean("keys", true) ? View.VISIBLE : View.GONE);
         web.loadUrl(ORIGIN + "/index.html");
     }
 
@@ -122,11 +124,56 @@ final class TerminalPane {
         else if (data.matches("W[0-9]{1,4} [0-9]{1,4}")) core.send(data);
     }
 
-    private void toggleKeyboard() {
+    void toggleKeyboard() {
         var insets = web.getRootWindowInsets();
         if (insets != null && insets.isVisible(WindowInsets.Type.ime())) {
             app.getWindow().getInsetsController().hide(WindowInsets.Type.ime());
         } else showKeyboard();
+    }
+
+    void displayOptions(View anchor) {
+        if (options != null && options.isShowing()) {
+            options.dismiss();
+            return;
+        }
+        LinearLayout content = ui.column();
+        ui.pad(content, 12, 12);
+        content.setBackground(ui.fill(0xff1b2532, 16));
+        LinearLayout sizes = ui.row();
+        content.addView(sizes);
+        TextView value = ui.text(sizes, "", 16, WHITE, true);
+        ui.expand(value);
+        changeSize(value, 0);
+        ui.button(sizes, "A-", 0xff324255, WHITE, () -> changeSize(value, -1))
+                .setContentDescription("Smaller text");
+        ui.space(sizes, 6);
+        ui.button(sizes, "A+", 0xff324255, WHITE, () -> changeSize(value, 1))
+                .setContentDescription("Larger text");
+        ui.space(content, 8);
+        boolean visible = keys.getVisibility() == View.VISIBLE;
+        TextView toggle = ui.button(content, visible ? "Hide extra keys" : "Show extra keys",
+                0xff253343, MINT, () -> {
+                    select(ctrl, false);
+                    select(alt, false);
+                    keys.setVisibility(visible ? View.GONE : View.VISIBLE);
+                    app.prefs.edit().putBoolean("keys", !visible).apply();
+                    options.dismiss();
+                });
+        toggle.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        options = new PopupWindow(content, ui.dp(238), -2, true);
+        options.setBackgroundDrawable(ui.fill(0xff1b2532, 16));
+        options.setElevation(ui.dp(12));
+        options.setOutsideTouchable(true);
+        options.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        options.showAsDropDown(anchor, -ui.dp(8), 0, Gravity.END);
+    }
+
+    private void changeSize(TextView label, int delta) {
+        int size = Math.max(9, Math.min(24, app.prefs.getInt("font", 14) + delta));
+        update(label, size + " px");
+        if (delta == 0) return;
+        app.prefs.edit().putInt("font", size).apply();
+        if (loaded) port.postMessage(new WebMessage("S" + size));
     }
 
     private void showKeyboard() {
@@ -137,8 +184,7 @@ final class TerminalPane {
     }
 
     private void shortcuts(LinearLayout panel) {
-        LinearLayout keys = ui.column();
-        keys.setBackgroundColor(0xff17293a);
+        keys.setBackgroundColor(NIGHT);
         ui.pad(keys, 3, 3);
         panel.addView(keys);
         LinearLayout top = ui.row(), bottom = ui.row();
@@ -163,7 +209,7 @@ final class TerminalPane {
     private TextView key(LinearLayout parent, String label, String value) {
         TextView key = ui.text(parent, label, 13, WHITE, true);
         key.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, ui.dp(38), 1);
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, ui.dp(35), 1);
         layout.setMargins(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
         key.setLayoutParams(layout);
         select(key, false);
@@ -176,7 +222,7 @@ final class TerminalPane {
 
     private void select(TextView key, boolean on) {
         key.setSelected(on);
-        key.setBackground(ui.fill(on ? MINT : 0xff294054, 8));
+        key.setBackground(ui.fill(on ? MINT : 0xff1c2734, 8));
         key.setTextColor(on ? INK : WHITE);
     }
 
@@ -194,7 +240,8 @@ final class TerminalPane {
     }
 
     void refresh() {
-        update(status, core.running() ? "Bash  /  PTY " + core.session.shell : core.status);
+        inactive.setVisibility(core.running() ? View.GONE : View.VISIBLE);
+        if (!core.running()) update(status, core.status);
         start.setVisibility(core.mode == null ? View.VISIBLE : View.GONE);
         if (!loaded || closed || session == core.session) return;
         if (session != null) session.listener = null;
@@ -223,6 +270,7 @@ final class TerminalPane {
 
     void release() {
         closed = true;
+        if (options != null) options.dismiss();
         if (session != null) session.listener = null;
         if (port != null) port.close();
         web.removeCallbacks(flush);
