@@ -12,15 +12,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 static bool isolated;
 static pid_t shell;
+static int master;
 
 static void fail(const char *step) {
     perror(step);
@@ -54,7 +57,10 @@ static void enter_root(void) {
     struct stat st;
     if (lstat("dev", &st) || !S_ISDIR(st.st_mode)) fail("invalid dev directory");
     if (mount("tmpfs", "dev", "tmpfs", MS_NOSUID | MS_NOEXEC, "size=1m")) fail("mount dev");
-    const char *devices[] = {"dev/null", "dev/zero", "dev/urandom"};
+    if (mkdir("dev/pts", 0755) ||
+        mount("devpts", "dev/pts", "devpts", MS_NOSUID | MS_NOEXEC, "newinstance,ptmxmode=0666,mode=620") ||
+        symlink("pts/ptmx", "dev/ptmx")) fail("mount devpts");
+    const char *devices[] = {"dev/null", "dev/zero", "dev/urandom", "dev/tty"};
     for (unsigned i = 0; i < sizeof(devices) / sizeof(*devices); ++i) {
         char path[32];
         snprintf(path, sizeof(path), "/%s", devices[i]);
@@ -80,7 +86,8 @@ static void parent_death(pid_t parent) {
 }
 
 static void launch(int input, const char *program) {
-    if (dup2(input, STDIN_FILENO) < 0 || dup2(STDOUT_FILENO, STDERR_FILENO) < 0)
+    if (dup2(input, STDIN_FILENO) < 0 || (!program && dup2(input, STDOUT_FILENO) < 0)
+            || dup2(STDOUT_FILENO, STDERR_FILENO) < 0)
         fail("redirect");
     signal(SIGPIPE, SIG_DFL);
     if (program) {
@@ -104,53 +111,128 @@ static void launch(int input, const char *program) {
 }
 
 static bool owned(pid_t pid) {
-    return pid > 1 && pid != getpid() && (isolated || getpgid(pid) == shell);
+    return pid > 1 && pid != getpid() && (isolated || getsid(pid) == shell);
 }
 
-static void processes(void) {
+static void processes(int sig) {
     DIR *proc = opendir("/proc");
     if (!proc) {
         perror("list proc");
         return;
     }
-    fprintf(stderr, "BEGIN\n");
+    if (!sig) fprintf(stderr, "BEGIN\n");
     struct dirent *entry;
     while ((entry = readdir(proc))) {
         pid_t pid = atoi(entry->d_name);
         if (!owned(pid)) continue;
-        char path[64], name[32] = "?";
+        if (sig) {
+            kill(pid, sig);
+            continue;
+        }
+        char path[64], name[64] = "?";
         snprintf(path, sizeof(path), "/proc/%d/comm", pid);
         FILE *file = fopen(path, "r");
         if (file) {
             if (fgets(name, sizeof(name), file)) name[strcspn(name, "\r\n")] = 0;
             fclose(file);
         }
-        fprintf(stderr, "PID %d %s\n", pid, name);
+        if (pid == shell) strcpy(name, "bash");
+        else if (!isolated && !strncmp(name, "lib", 3)) {
+            snprintf(path, sizeof(path), "/proc/%d/cmdline", pid);
+            file = fopen(path, "r");
+            if (file) {
+                char args[2048];
+                size_t n = fread(args, 1, sizeof(args) - 1, file);
+                args[n] = 0;
+                const char *argv0 = strrchr(args, '/');
+                argv0 = argv0 ? argv0 + 1 : args;
+                if (*argv0) snprintf(name, sizeof(name), "%.63s", argv0);
+                fclose(file);
+            }
+        }
+        name[strcspn(name, "\r\n")] = 0;
+        snprintf(path, sizeof(path), "/proc/%d/statm", pid);
+        unsigned long rss = 0;
+        file = fopen(path, "r");
+        if (file) {
+            if (fscanf(file, "%*u %lu", &rss) != 1) rss = 0;
+            fclose(file);
+        }
+        fprintf(stderr, "PID %d %lu %s\n", pid, rss * (sysconf(_SC_PAGESIZE) / 1024), name);
     }
     closedir(proc);
-    fprintf(stderr, "END\n");
+    if (!sig) fprintf(stderr, "END\n");
+}
+
+static void resize(unsigned rows, unsigned cols) {
+    if (!rows || !cols || rows > 1000 || cols > 1000) return;
+    struct winsize size = {.ws_row = rows, .ws_col = cols};
+    if (ioctl(master, TIOCSWINSZ, &size)) perror("resize PTY");
+}
+
+static bool copy_output(void) {
+    char data[8192];
+    ssize_t n = read(master, data, sizeof(data));
+    if (n <= 0) return false;
+    for (ssize_t offset = 0; offset < n;) {
+        ssize_t sent = write(1, data + offset, n - offset);
+        if (sent < 0 && errno == EINTR) continue;
+        if (sent <= 0) return false;
+        offset += sent;
+    }
+    return true;
+}
+
+static void type(const char *data, size_t length) {
+    while (length) {
+        ssize_t n = write(master, data, length);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            perror("PTY input");
+            return;
+        }
+        data += n;
+        length -= n;
+    }
 }
 
 // stdin is a private control pipe. Guest stdout and stderr share stdout;
 // only the supervisor emits events on stderr.
-static bool request(char *line, int input) {
+static bool request(char *line) {
     size_t length = strlen(line);
     if (!length) return false;
     switch (*line) {
         case 'I':
             line[length] = '\n';
-            if (write(input, line + 1, length) != (ssize_t)length) perror("shell input");
+            type(line + 1, length);
             break;
+        case 'K': {
+            // Hex framing keeps pasted newlines, NUL and control bytes out of the protocol.
+            if (!(length & 1)) break;
+            const char *hex = "0123456789abcdef";
+            for (size_t i = 1; i < length; i += 2) {
+                const char *hi = strchr(hex, line[i]), *lo = strchr(hex, line[i + 1]);
+                if (!hi || !lo) return true;
+                line[i / 2] = ((hi - hex) << 4) | (lo - hex);
+            }
+            type(line, length / 2);
+            break;
+        }
+        case 'W': {
+            unsigned rows, cols;
+            if (sscanf(line + 1, "%u %u", &rows, &cols) == 2) resize(rows, cols);
+            break;
+        }
         case 'P':
-            processes();
+            processes(0);
             break;
         case 'T': {
             pid_t pid = atoi(line + 1);
-            if (owned(pid) && kill(pid, SIGTERM)) perror("terminate");
+            if (pid != shell && owned(pid) && kill(pid, SIGTERM)) perror("terminate");
             break;
         }
         case 'C':
-            if (kill(-shell, SIGINT)) perror("interrupt");
+            type("\003", 1);
             break;
         case 'R': {
             if (!isolated || line[1] != '/') break;
@@ -173,23 +255,27 @@ static bool request(char *line, int input) {
 
 static int supervise(void) {
     if (prctl(PR_SET_DUMPABLE, 0)) fail("protect control descriptors");
-    int channel[2];
-    if (pipe2(channel, O_CLOEXEC)) fail("shell pipe");
+    master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC | O_NONBLOCK);
+    if (master < 0 || grantpt(master) || unlockpt(master)) fail("open PTY");
+    char path[128];
+    if (ptsname_r(master, path, sizeof(path))) fail("PTY name");
+    int slave = open(path, O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (slave < 0) fail("open PTY slave");
+    resize(24, 80);
     pid_t parent = getpid();
     shell = fork();
     if (shell < 0) fail("fork Bash");
     if (!shell) {
         parent_death(parent);
-        if (setpgid(0, 0)) fail("shell process group");
-        launch(channel[0], NULL);
+        if (setsid() < 0 || ioctl(slave, TIOCSCTTY, 0)) fail("controlling terminal");
+        launch(slave, NULL);
     }
-    close(channel[0]);
-    if (fcntl(channel[1], F_SETFL, O_NONBLOCK)) fail("nonblocking input");
+    close(slave);
     signal(SIGPIPE, SIG_IGN);
     fprintf(stderr, "SHELL %d\n", shell);
     char buffer[4096];
     size_t used = 0;
-    struct pollfd control = {STDIN_FILENO, POLLIN, 0};
+    struct pollfd sources[] = {{STDIN_FILENO, POLLIN, 0}, {master, POLLIN, 0}};
     for (;;) {
         int status;
         pid_t exited;
@@ -197,30 +283,33 @@ static int supervise(void) {
             int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
             fprintf(stderr, "EXIT %d %d\n", exited, code);
             if (exited == shell) {
-                if (!isolated) kill(-shell, SIGKILL);
+                if (!isolated) processes(SIGKILL);
+                while (copy_output()) {}
                 return code;
             }
         }
-        int result = poll(&control, 1, 250);
+        int result = poll(sources, 2, 250);
         if (!result || (result < 0 && errno == EINTR)) continue;
+        if (result < 0) fail("poll");
+        if (sources[1].revents && !copy_output()) sources[1].fd = -1;
+        if (!sources[0].revents) continue;
         ssize_t count = read(0, buffer + used, sizeof(buffer) - used);
         if (count <= 0) break;
         used += count;
         char *end;
         while ((end = memchr(buffer, '\n', used))) {
             *end = 0;
-            if (!request(buffer, channel[1])) goto stop;
+            if (!request(buffer)) goto stop;
             size_t consumed = end + 1 - buffer;
             used -= consumed;
             memmove(buffer, end + 1, used);
         }
     }
 stop:
-    close(channel[1]);
-    kill(-shell, SIGHUP);
-    if (isolated) kill(-1, SIGTERM);
+    close(master);
+    processes(SIGTERM);
     usleep(150000);
-    kill(-shell, SIGKILL);
+    processes(SIGKILL);
     return 0;
 }
 

@@ -56,7 +56,7 @@ final class Fedora {
         env.put("LANG", "C");
         // Do not request optional restartable sequences under Android app seccomp.
         env.put("GLIBC_TUNABLES", "glibc.pthread.rseq=0");
-        env.put("TERM", "dumb");
+        env.put("TERM", "xterm-256color");
         env.put("PS1", "fedora $ ");
         env.put("HISTFILE", "");
         if (isolated) {

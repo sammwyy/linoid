@@ -85,11 +85,15 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   `android-threads.patch` selects glibc's no-robust-list support and omits
   registration at process start and fork. Process-shared robust mutexes
   are unsupported. The original isolated Fedora image is unchanged.
-- `Session` bridges a private line protocol to the supervisor. `I` submits
-  one input line, `C` interrupts, `P` lists, `T` signals a scoped PID,
+- `Session` bridges a private line protocol to the supervisor. Bash owns a
+  controlling PTY in a new session. `K` carries hex-encoded terminal bytes,
+  `W` resizes it, `I` submits one test line, `C` interrupts, `P` lists,
+  `T` signals a scoped PID,
   `R` runs one absolute guest path and `Q` stops. Output and supervisor
-  events use separate pipes. No PTY, externally reachable command channel
-  or command replay. Stop is best effort for detached console children.
+  events use separate pipes. Process ownership follows the terminal session
+  across foreground and background process groups. No externally reachable
+  command channel or command replay. Detached console children are outside
+  the session and are not contained.
 - `GuestFiles` uses pinned directory descriptors and no-follow opens.
   `Workload` accepts foreground executables under `/etc/linoid/services`
   and simple `.desktop` entries from `/usr/share/applications`, limited to

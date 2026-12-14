@@ -18,6 +18,7 @@ payload = base / "lib" / abi
 
 def session(mode, cwd, env):
     commands = [
+        'I[[ -t 0 && -t 1 && -t 2 && $- == *m* ]] && echo tty-active',
         'Iecho "BASH=$BASH_VERSION UID=$UID"',
         'Iuname -m; ls -d .; echo content > testfile; cat testfile',
     ]
@@ -37,6 +38,7 @@ def session(mode, cwd, env):
         output = result.stdout.read()
         print(mode, output, result.stderr.read(), sep="\n")
     assert result.returncode == 0 and "BASH=5." in output
+    assert "\ntty-active\n" in output and "no job control" not in output
     assert "content\n" in output and platform.machine() in output
     if mode == "isolated":
         assert "UID=0" in output and "ID=fedora" in output
@@ -66,6 +68,13 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     subprocess.run([supervisor, "probe"], check=True)
     (root / "host-marker").symlink_to(supervisor)
     session("isolated", root, dict(common, HOME="/root", PATH="/usr/bin"))
+    with subprocess.Popen([supervisor, "isolated"], cwd=root, env=dict(common, HOME="/root", PATH="/usr/bin"),
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        process.stdin.write(b"W41 99\nK" + b"stty size\recho leftX\x7f-right\rexit\r".hex().encode() + b"\n")
+        process.stdin.flush()
+        assert process.wait(timeout=5) == 0
+        output = process.stdout.read().replace(b"\r", b"")
+        assert b"\n41 99\n" in output and b"\nleft-right\n" in output, output
     with subprocess.Popen([supervisor, "isolated"], cwd=root, env=dict(common, HOME="/root", PATH="/usr/bin"),
                           stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
         assert process.stderr.readline().startswith("SHELL ")

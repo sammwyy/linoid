@@ -275,7 +275,7 @@ public final class MainActivity extends Activity {
         Runnable submit = () -> {
             String line = "I" + input.getText();
             if (core != null && input.isEnabled() && Session.valid(line)) {
-                core.send(line);
+                core.input(input.getText() + "\r");
                 input.setText("");
             }
         };

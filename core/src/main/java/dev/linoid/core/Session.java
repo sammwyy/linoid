@@ -12,6 +12,7 @@ final class Session {
     final Process process;
     private final StringBuilder terminal = new StringBuilder();
     private final StringBuilder events = new StringBuilder();
+    private long offset;
     private final Map<Integer, String> jobs = new LinkedHashMap<>();
     private volatile Map<Integer, String> processes = Map.of();
     volatile boolean ready;
@@ -26,13 +27,22 @@ final class Session {
                 && line.indexOf('\0') < 0 && line.getBytes(StandardCharsets.UTF_8).length < 4096;
     }
 
+    void input(String keys) {
+        byte[] bytes = keys.getBytes(StandardCharsets.UTF_8);
+        String digits = "0123456789abcdef";
+        for (int i = 0; i < bytes.length;) {
+            StringBuilder frame = new StringBuilder("K");
+            int end = Math.min(bytes.length, i + 1024);
+            while (i < end) {
+                int value = bytes[i++] & 255;
+                frame.append(digits.charAt(value >> 4)).append(digits.charAt(value & 15));
+            }
+            send(frame.toString());
+        }
+    }
+
     void send(String line) {
         if (!valid(line)) throw new IllegalArgumentException("Invalid control record");
-        if (line.startsWith("I")) {
-            synchronized (this) {
-                append(terminal, line.substring(1) + "\n");
-            }
-        }
         try {
             process.getOutputStream().write((line + "\n").getBytes(StandardCharsets.UTF_8));
             process.getOutputStream().flush();
@@ -51,6 +61,13 @@ final class Session {
     }
 
     synchronized String output() { return terminal.toString(); }
+    record Chunk(long end, String text) {}
+
+    synchronized Chunk since(long cursor) {
+        if (cursor == offset) return null;
+        int length = (int) Math.min(terminal.length(), offset - cursor);
+        return new Chunk(offset, terminal.substring(terminal.length() - length));
+    }
     synchronized String log() { return events.toString(); }
     synchronized Map<Integer, String> jobs() { return Map.copyOf(jobs); }
     Map<Integer, String> processes() { return processes; }
@@ -62,6 +79,7 @@ final class Session {
             while ((n = input.read(buffer)) != -1) {
                 synchronized (this) {
                     append(terminal, new String(buffer, 0, n));
+                    offset += n;
                     if (!ready && terminal.indexOf("fedora $ ") >= 0) ready = true;
                 }
             }

@@ -194,6 +194,13 @@ public final class CoreService extends Service {
         }
     }
 
+    void input(String keys) {
+        Session target = session;
+        if (target != null && target.ready && mode != null && !stopping) {
+            worker.execute(() -> target.input(keys));
+        }
+    }
+
     void launchWorkload(Workload item) {
         if (backend != RuntimePolicy.Backend.ISOLATED || session == null || !session.ready
                 || session.jobs().containsValue(item.executable())) return;

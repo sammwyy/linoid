@@ -28,9 +28,8 @@ including access to Core's own files. Turn on **Require isolation** before
 starting to prevent fallback. This does not upgrade the device kernel.
 No active shell, command or service migrates between modes.
 
-- **Shell** sends lines to a persistent Bash process. Try `echo "$BASH_VERSION"`,
-  `uname -m`, `ls` or `printenv LINOID_ANDROID_API`. This is not a full
-  terminal emulator: terminal job control and full-screen programs are unsupported.
+- **Shell** sends input to a persistent Bash process with a controlling PTY.
+  Try `echo "$BASH_VERSION"`, `uname -m`, `ls` or `printenv LINOID_ANDROID_API`.
 - **Processes** lists visible session processes and offers termination.
   **Files** provides read-only previews without following symlinks.
 - **Distribution** can extract Fedora for inspection even if isolation is
