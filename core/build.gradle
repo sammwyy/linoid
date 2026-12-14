@@ -27,6 +27,7 @@ android {
 
     sourceSets.main {
         assets.srcDir layout.buildDirectory.dir("$payload/fedora/assets")
+        assets.srcDir layout.buildDirectory.dir('terminal')
         jniLibs.srcDirs layout.buildDirectory.dir("$payload/fedora/lib"), layout.buildDirectory.dir("$payload/native")
         if (!hostTest) jniLibs.srcDir layout.buildDirectory.dir("$payload/compat")
     }
@@ -53,9 +54,17 @@ tasks.register('supervisor', Exec) {
 tasks.register('fedora', Exec) {
     def script = file('fedora/package.py')
     def output = layout.buildDirectory.dir("$payload/fedora").get().asFile
-    inputs.file script
+    inputs.files script, file('fedora/console.bash')
     outputs.dir output
     commandLine 'python3', script, hostTest ? 'amd64' : 'arm64', output, hostTest ? 'stock' : 'android'
+}
+
+tasks.register('terminalAssets', Exec) {
+    def script = file('terminal/assets.py')
+    def output = layout.buildDirectory.dir('terminal').get().asFile
+    inputs.file script
+    outputs.dir output
+    commandLine 'python3', script, output
 }
 
 tasks.register('consoleLibc', Exec) {
@@ -67,10 +76,12 @@ tasks.register('consoleLibc', Exec) {
 }
 
 tasks.named('preBuild') {
-    dependsOn 'fedora', 'supervisor'
+    dependsOn 'fedora', 'supervisor', 'terminalAssets'
     if (!hostTest) dependsOn 'consoleLibc'
 }
 
 dependencies {
+    implementation 'androidx.drawerlayout:drawerlayout:1.2.0'
+    implementation 'androidx.core:core:1.15.0'
     testImplementation 'junit:junit:4.13.2'
 }

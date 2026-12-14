@@ -12,10 +12,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 final class GuestFiles {
     record Page(String[] entries, String preview) {}
+    record Entry(String name, boolean directory, String link, long size, int mode) {}
 
     static List<Workload> catalog(Path root, boolean services) throws IOException, ErrnoException {
         String folder = services ? Workload.SERVICES : Workload.APPLICATIONS;
@@ -61,7 +63,7 @@ final class GuestFiles {
         }
     }
 
-    static Page inspect(Path root, String relative) throws IOException, ErrnoException {
+    private static ParcelFileDescriptor resolve(Path root, String relative) throws IOException, ErrnoException {
         ParcelFileDescriptor dir = open(root.toString());
         try {
             if (!relative.isEmpty()) {
@@ -74,6 +76,50 @@ final class GuestFiles {
                     dir = next;
                 }
             }
+            return dir;
+        } catch (Exception failure) {
+            dir.close();
+            throw failure;
+        }
+    }
+
+    static List<Entry> list(Path root, String relative) throws IOException, ErrnoException {
+        try (var dir = resolve(root, relative)) {
+            String base = "/proc/self/fd/" + dir.getFd();
+            String[] names = new File(base).list();
+            if (names == null) throw new IOException("Directory unavailable");
+            List<Entry> entries = new ArrayList<>(names.length);
+            for (String name : names) {
+                String path = base + "/" + name;
+                try {
+                    var stat = Os.lstat(path);
+                    String link = OsConstants.S_ISLNK(stat.st_mode) ? Os.readlink(path) : null;
+                    entries.add(new Entry(name, OsConstants.S_ISDIR(stat.st_mode), link,
+                            stat.st_size, stat.st_mode & 0777));
+                } catch (ErrnoException e) {
+                    if (e.errno != OsConstants.ENOENT) throw e;
+                }
+            }
+            entries.sort(Comparator.comparing(Entry::directory).reversed()
+                    .thenComparing(Entry::name, String.CASE_INSENSITIVE_ORDER));
+            return entries;
+        }
+    }
+
+    static void create(Path root, String relative, String name, boolean folder) throws IOException, ErrnoException {
+        if (name.isBlank() || name.equals(".") || name.equals("..") || name.contains("/") || name.contains("\0")) {
+            throw new IOException("Enter one file or directory name");
+        }
+        try (var dir = resolve(root, relative)) {
+            String path = "/proc/self/fd/" + dir.getFd() + "/" + name;
+            if (folder) Os.mkdir(path, 0700);
+            else Os.close(Os.open(path, OsConstants.O_WRONLY | OsConstants.O_CREAT | OsConstants.O_EXCL
+                    | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC, 0600));
+        }
+    }
+
+    static Page inspect(Path root, String relative) throws IOException, ErrnoException {
+        try (var dir = resolve(root, relative)) {
             int mode = Os.fstat(dir.getFileDescriptor()).st_mode;
             if (OsConstants.S_ISDIR(mode)) {
                 String[] entries = new File("/proc/self/fd/" + dir.getFd()).list();
@@ -88,8 +134,6 @@ final class GuestFiles {
                 if (data[i] == 0) return new Page(null, "Binary file");
             }
             return new Page(null, new String(data, 0, count, StandardCharsets.UTF_8));
-        } finally {
-            dir.close();
         }
     }
 }

@@ -20,7 +20,7 @@ final class Fedora {
     Fedora(Context context) {
         Path files = context.getFilesDir().toPath();
         root = files.resolve("fedora44");
-        home = files.resolve("console");
+        home = root.resolve("home/linoid");
         cache = context.getCacheDir().toPath();
         payload = Path.of(context.getApplicationInfo().nativeLibraryDir);
         assets = context.getAssets();
@@ -31,11 +31,22 @@ final class Fedora {
     }
 
     void install() throws IOException {
-        if (installed()) return;
-        try (var dirs = Files.newDirectoryStream(root.getParent(), "install-*")) {
-            for (Path stage : dirs) RootImage.removeTree(stage);
+        if (!installed()) {
+            try (var dirs = Files.newDirectoryStream(root.getParent(), "install-*")) {
+                for (Path stage : dirs) RootImage.removeTree(stage);
+            }
+            RootImage.install(assets.open("fedora.zip"), root);
         }
-        RootImage.install(assets.open("fedora.zip"), root);
+        if (!Files.isDirectory(home.getParent(), LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Missing Fedora home directory");
+        }
+        Path previous = root.resolveSibling("console");
+        if (Files.isDirectory(previous, LinkOption.NOFOLLOW_LINKS)) {
+            Path target = Files.exists(home, LinkOption.NOFOLLOW_LINKS) ? home.resolveSibling("previous-console") : home;
+            Files.move(previous, target);
+        }
+        if (!Files.exists(home, LinkOption.NOFOLLOW_LINKS)) Files.createDirectory(home);
+        if (!Files.isDirectory(home, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid console home");
     }
 
     String asset(String name) throws IOException {
@@ -67,13 +78,15 @@ final class Fedora {
         } else {
             boolean compat = Files.isRegularFile(payload.resolve("libcompat-loader.so"));
             env.put("LOADER", payload.resolve(compat ? "libcompat-loader.so" : "libloader.so").toString());
-            Files.createDirectories(home);
-            if (Files.isSymbolicLink(home)) throw new IOException("Invalid console home");
+            env.put("LINOID_ROOT", root.toString());
+            env.put("TERMINFO", root.resolve("usr/share/terminfo").toString());
             Path libs = cache.resolve("console-libs");
             if (Files.exists(libs, LinkOption.NOFOLLOW_LINKS)) RootImage.removeTree(libs);
             Files.createDirectory(libs);
             for (String lib : asset("libraries").split(" ")) {
-                String target = compat && lib.equals("libc.so.6") ? "libcompat-c.so" : "lib" + lib + ".so";
+                String target = "lib" + lib + ".so";
+                if (compat && lib.equals("libc.so.6")) target = "libcompat-c.so";
+                if (compat && lib.equals("libtinfo.so.6")) target = "libcompat-tinfo.so";
                 Files.createSymbolicLink(libs.resolve(lib), payload.resolve(target));
             }
             Path rc = libs.resolve("console.rc");
@@ -84,8 +97,9 @@ final class Fedora {
             env.put("LIBS", libs.toString());
             env.put("PAYLOAD", payload.toString());
             env.put("HOME", home.toString());
+            env.put("PWD", home.toString());
             env.put("PATH", "/nonexistent");
-            env.put("TMPDIR", home.toString());
+            env.put("TMPDIR", root.resolve("tmp").toString());
             builder.directory(home.toFile());
         }
         return builder.start();

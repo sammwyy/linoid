@@ -56,7 +56,7 @@ app sandbox alone is not a container.
   Fedora ELF files named `lib*.so` for package extraction. Bash functions
   invoke packaged tools through that loader. No Android shell, writable-code
   execution, PRoot or root impersonation. This mode has
-  the app's full data access and Android filesystem view; process-group
+  the app's full data access and Android filesystem view; session
   management is cooperative, not containment.
 - `probe` attempts namespace creation in a disposable process; it does not
   prove root pivot or guest execution. `tools/test-runtime` exercises the
@@ -67,8 +67,11 @@ app sandbox alone is not a container.
 
 Java sources live under `core/src/main/java/dev/linoid/core/`.
 
-- `MainActivity` binds to the private `CoreService`. An explicit user start
-  promotes it to a `specialUse` foreground service. Closing the activity
+- `MainActivity` owns a drawer, section history and a directory back stack.
+  `Dashboard`, `Management`, `FilesPane` and `TerminalPane` render independent
+  views; `Ui` holds shared styles. `CoreService` is a private `specialUse`
+  foreground service. Opening Core requests startup unless automatic start
+  is disabled or Stop has paused it. Closing the activity
   unbinds but does not stop a started service. Shell exit, failure or stop
   ends foreground mode. A persisted active marker detects interruptions;
   output is bounded and in memory. `START_NOT_STICKY` prevents unattended
@@ -84,7 +87,11 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   Bionic ABI. `core/fedora/build-libc` pins the source and cross compiler;
   `android-threads.patch` selects glibc's no-robust-list support and omits
   registration at process start and fork. Process-shared robust mutexes
-  are unsupported. The original isolated Fedora image is unchanged.
+  are unsupported. The compatibility build uses standard termios, and
+  ncurses without optional filesystem credential changes. `console.bash`
+  maps common path arguments and exposes a subset of RPM queries against
+  the extracted tree. It does not rewrite shell redirects, globbing or system
+  calls. The original isolated Fedora image is unchanged.
 - `Session` bridges a private line protocol to the supervisor. Bash owns a
   controlling PTY in a new session. `K` carries hex-encoded terminal bytes,
   `W` resizes it, `I` submits one test line, `C` interrupts, `P` lists,
@@ -94,6 +101,10 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   across foreground and background process groups. No externally reachable
   command channel or command replay. Detached console children are outside
   the session and are not contained.
+- `TerminalPane` loads checksum-pinned xterm.js assets (`core/terminal`)
+  into a network-blocked WebView. An origin-scoped message port carries
+  keystrokes, dimensions and output; never evaluate shell output as script.
+  The PTY outlives the view, which redraws from bounded output on return.
 - `GuestFiles` uses pinned directory descriptors and no-follow opens.
   `Workload` accepts foreground executables under `/etc/linoid/services`
   and simple `.desktop` entries from `/usr/share/applications`, limited to

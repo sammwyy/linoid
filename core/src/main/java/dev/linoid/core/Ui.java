@@ -1,0 +1,201 @@
+package dev.linoid.core;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.core.graphics.PathParser;
+
+final class Ui {
+    static final int INK = 0xff112435, SUB = 0xff576c79, PAPER = 0xfff1f5f6, WHITE = 0xffffffff;
+    static final int TEAL = 0xff066759, MINT = 0xff95f1cf, PALE = 0xffdcf5ea, RED = 0xffae382d;
+    static final int NIGHT = 0xff0f1c29, LINE = 0xffe0e7ea, BLUE = 0xff3161a1;
+
+    enum Icon {
+        MENU("M3 6H21 M3 12H21 M3 18H21"),
+        HOME("M3 3H10V12H3Z M14 3H21V8H14Z M14 12H21V21H14Z M3 16H10V21H3Z"),
+        TERMINAL("M4 5L11 12L4 19 M13 19H21"),
+        FILES("M2 6Q2 4 4 4H10L13 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z M3 10H21"),
+        FILE("M5 2H14L20 8V22H5Z M14 2V8H20 M9 13H16 M9 17H14"),
+        LINK("M10 13L14 9 M8 9L5 12A4 4 0 0 0 11 18L14 15 M10 7L13 4A4 4 0 0 1 19 10L16 13"),
+        ACTIVITY("M2 12H6L10 3L14 21L18 12H22"),
+        SERVICES("M3 4H21V10H3Z M3 14H21V20H3Z M7 7H8 M7 17H8"),
+        APPS("M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z"),
+        CHIP("M5 5H19V19H5Z M9 9H15V15H9Z M9 2V5 M15 2V5 M9 19V22 M15 19V22 M2 9H5 M2 15H5 M19 9H22 M19 15H22"),
+        STORAGE("M3 14L6 4H18L21 14V19H3Z M3 14H21 M16 16.5H17"),
+        MEMORY("M2 6H22V17H2Z M6 10V13 M10 10V13 M14 10V13 M18 10V13 M6 17V20 M12 17V20 M18 17V20"),
+        BRIDGE("M6 4H18V20H6Z M10 16H14 M2 9V15 M22 9V15"),
+        LOGS("M4 3H20V21H4Z M8 8H16 M8 12H16 M8 16H13"),
+        SETTINGS("M3 6H7 M11 6H21 M3 12H13 M17 12H21 M3 18H7 M11 18H21 M7 4H11V8H7Z M13 10H17V14H13Z M7 16H11V20H7Z"),
+        BACK("M20 12H4 M11 5L4 12L11 19"),
+        NEXT("M9 6L15 12L9 18"),
+        REFRESH("M20 10A8 8 0 1 0 20 15 M20 4V10H14"),
+        ADD("M4 12H20 M12 4V20"),
+        SEARCH("M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10 M15 15L21 21"),
+        CLOSE("M5 5L19 19 M5 19L19 5"),
+        CLOCK("M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12 M12 7V12L16 14"),
+        DISTRO("M3 7L12 2L21 7V17L12 22L3 17Z M3 7L12 12L21 7 M12 12V22 M7.5 4.5L16.5 9.5");
+
+        final Path path;
+        Icon(String data) { path = PathParser.createPathFromPathData(data); }
+    }
+
+    final Context context;
+    Ui(Context context) { this.context = context; }
+
+    int dp(int size) { return Math.round(size * context.getResources().getDisplayMetrics().density); }
+
+    GradientDrawable fill(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    void pad(View view, int horizontal, int vertical) {
+        view.setPadding(dp(horizontal), dp(vertical), dp(horizontal), dp(vertical));
+    }
+
+    void click(View view, Runnable action) {
+        view.setForeground(new RippleDrawable(ColorStateList.valueOf(0x24087868), null, fill(WHITE, 14)));
+        view.setFocusable(true);
+        view.setOnClickListener(v -> action.run());
+    }
+
+    LinearLayout column() {
+        LinearLayout layout = new LinearLayout(context);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    LinearLayout row() {
+        LinearLayout layout = new LinearLayout(context);
+        layout.setGravity(Gravity.CENTER_VERTICAL);
+        return layout;
+    }
+
+    LinearLayout content(LinearLayout parent) {
+        ScrollView scroll = new ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout body = column();
+        body.setPadding(dp(16), dp(6), dp(16), dp(28));
+        scroll.addView(body);
+        parent.addView(scroll, -1, -1);
+        return body;
+    }
+
+    LinearLayout card(LinearLayout parent) {
+        LinearLayout card = column();
+        pad(card, 15, 14);
+        card.setBackground(fill(WHITE, 18));
+        parent.addView(card, -1, -2);
+        space(parent, 12);
+        return card;
+    }
+
+    void space(LinearLayout parent, int size) {
+        parent.addView(new View(context), dp(size), dp(size));
+    }
+
+    void expand(View view) {
+        view.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    TextView text(LinearLayout parent, String value, int size, int color, boolean bold) {
+        TextView text = new TextView(context);
+        text.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+        text.setTextSize(size);
+        text.setTextColor(color);
+        text.setText(value);
+        text.setGravity(Gravity.CENTER_VERTICAL);
+        text.setIncludeFontPadding(false);
+        parent.addView(text, -2, -2);
+        return text;
+    }
+
+    TextView title(LinearLayout parent, String value) {
+        TextView title = text(parent, value, 13, SUB, true);
+        title.setLetterSpacing(0.035f);
+        pad(title, 3, 10);
+        return title;
+    }
+
+    TextView code(LinearLayout parent, String value) {
+        TextView code = text(parent, value, 13, INK, false);
+        code.setTypeface(Typeface.MONOSPACE);
+        code.setTextIsSelectable(true);
+        return code;
+    }
+
+    View icon(LinearLayout parent, Icon icon, int color, int box) {
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1.9f);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        View view = new View(context) {
+            @Override protected void onDraw(Canvas canvas) {
+                float size = dp(Math.min(box, 21));
+                canvas.translate((getWidth() - size) / 2, (getHeight() - size) / 2);
+                canvas.scale(size / 24, size / 24);
+                canvas.drawPath(icon.path, paint);
+            }
+        };
+        parent.addView(view, dp(box), dp(box));
+        return view;
+    }
+
+    void tool(LinearLayout parent, Icon icon, String name, Runnable action) {
+        View button = icon(parent, icon, INK, 48);
+        button.setContentDescription(name);
+        click(button, action);
+    }
+
+    TextView button(LinearLayout parent, String name, int background, int color, Runnable action) {
+        TextView button = text(parent, name, 15, color, true);
+        button.setBackground(fill(background, 13));
+        button.setMinHeight(dp(46));
+        button.setGravity(Gravity.CENTER);
+        pad(button, 14, 8);
+        click(button, action);
+        return button;
+    }
+
+    LinearLayout item(LinearLayout parent, Icon icon, String title, String detail, Runnable action) {
+        LinearLayout row = row();
+        row.setMinimumHeight(dp(60));
+        pad(row, 12, 9);
+        row.setBackground(fill(WHITE, 15));
+        icon(row, icon, TEAL, 36).setBackground(fill(PALE, 12));
+        space(row, 12);
+        LinearLayout labels = column();
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        text(labels, title, 16, INK, true);
+        if (!detail.isEmpty()) {
+            space(labels, 3);
+            text(labels, detail, 13, SUB, false);
+        }
+        if (action != null) {
+            icon(row, Icon.NEXT, SUB, 18);
+            click(row, action);
+        }
+        parent.addView(row, -1, -2);
+        space(parent, 7);
+        return row;
+    }
+
+    static void update(TextView view, String next) {
+        if (!next.contentEquals(view.getText())) view.setText(next);
+    }
+}

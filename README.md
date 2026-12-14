@@ -10,35 +10,40 @@ distribution. Device compatibility is not established by CPU architecture alone.
 
 ## Using Core
 
-Open **Linoid Core** and press **Start**. Automatic mode checks the kernel
+Open **Linoid Core**. Automatic mode checks the kernel
 from inside the application. It prefers an isolated Fedora environment and
-can start a native console instead. The overview shows the selected mode
-and probe result. Both modes run ARM64 code directly, not through PRoot.
+can start a native console instead. Overview shows the mode, session uptime,
+process count and device usage. See **Kernel & mounts** for probe results.
+Both modes run ARM64 code directly, not through PRoot.
 
 | | Isolated | Native console |
 | --- | --- | --- |
 | Identity | Guest UID 0 mapped to Core | Android app UID |
-| Files | Private Fedora root | Android view, private console home |
+| Files | Private Fedora root | Home in Fedora, Android filesystem view |
 | Programs | Fedora image executables | Packaged Bash and selected utilities |
-| Process control | Private PID namespace | Session process group |
-| Package database | Fedora RPM database | Not available |
+| Process control | Private PID namespace | Terminal session |
+| Package database | Fedora RPM database | Selected RPM queries |
 
 **Only run trusted commands in the console.** It shares Core's app sandbox,
 including access to Core's own files. Turn on **Require isolation** before
 starting to prevent fallback. This does not upgrade the device kernel.
 No active shell, command or service migrates between modes.
 
-- **Shell** sends input to a persistent Bash process with a controlling PTY.
-  Try `echo "$BASH_VERSION"`, `uname -m`, `ls` or `printenv LINOID_ANDROID_API`.
-- **Processes** lists visible session processes and offers termination.
-  **Files** provides read-only previews without following symlinks.
-- **Distribution** can extract Fedora for inspection even if isolation is
-  unavailable. Extraction is not required for the native console.
+- **Terminal** connects to persistent Bash with a controlling PTY, xterm.js
+  and an optional shortcut keyboard. Try `uname -m`, `ls /`, `rpm -q bash`
+  or `printenv LINOID_ANDROID_API`. In compatibility mode only selected
+  commands understand guest paths. Use `$LINOID_ROOT` for redirects and
+  absolute globs. RPM installation and DNF are not supported in this mode.
+- **Processes** lists visible jobs with PID and memory usage, and offers
+  termination. **Filesystem** opens at `/`. Tap the magnifier to filter the
+  directory, `+` to create a file or folder, and a file to preview it.
+  The browser does not follow symbolic links.
 - **Kernel**, **Bridge** and **Logs** show host capabilities, Android values
   exposed at launch and recent session diagnostics. **Services** and
   **Applications** require the isolated environment.
 - Leave the activity to keep a running session in a foreground service.
-  Press **Stop** or exit Bash to end it. Android may stop the app; closing
+  **Stop** pauses startup across launches until **Start**. Configure
+  **Start on open** in Settings. Android may stop the app; closing
   the UI is not a guarantee of persistence. There is no automatic boot start.
 
 <img src="docs/core-overview.png" width="300" alt="Core overview on an ARM64 phone without user and PID namespaces">
@@ -50,8 +55,8 @@ tools 35.0.0 and Android NDK r26d. Set `ANDROID_HOME` to the SDK directory
 and `ANDROID_NDK_HOME` to the NDK directory (default:
 `$ANDROID_HOME/ndk/android-ndk-r26d`). Install the usual GNU build tools
 including GCC, make, gawk, bison, patch, tar, xz, coreutils, curl and gettext.
-The first build fetches SHA-256 pinned Fedora Minimal 44, GNU libc 2.43
-and Bootlin's ARM64 cross compiler. Allow several minutes for compilation.
+The first build fetches digest-pinned Fedora Minimal 44, GNU libc 2.43,
+ncurses 6.6, xterm.js and Bootlin's ARM64 cross compiler. Allow several minutes for compilation.
 Subsequent builds reuse the local cache.
 
 ```sh

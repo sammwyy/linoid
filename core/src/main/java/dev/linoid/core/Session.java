@@ -14,9 +14,11 @@ final class Session {
     private final StringBuilder events = new StringBuilder();
     private long offset;
     private final Map<Integer, String> jobs = new LinkedHashMap<>();
-    private volatile Map<Integer, String> processes = Map.of();
+    record Task(String name, long rssKiB) {}
+    private volatile Map<Integer, Task> processes = Map.of();
     volatile boolean ready;
     volatile int shell;
+    volatile Runnable listener;
 
     Session(Process process) {
         this.process = process;
@@ -70,7 +72,7 @@ final class Session {
     }
     synchronized String log() { return events.toString(); }
     synchronized Map<Integer, String> jobs() { return Map.copyOf(jobs); }
-    Map<Integer, String> processes() { return processes; }
+    Map<Integer, Task> processes() { return processes; }
 
     void readOutput() {
         try (var input = new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8)) {
@@ -82,6 +84,8 @@ final class Session {
                     offset += n;
                     if (!ready && terminal.indexOf("fedora $ ") >= 0) ready = true;
                 }
+                Runnable changed = listener;
+                if (changed != null) changed.run();
             }
         } catch (IOException e) {
             event("Output: " + e.getMessage());
@@ -89,14 +93,17 @@ final class Session {
     }
 
     void readEvents() {
-        Map<Integer, String> listing = new LinkedHashMap<>();
+        Map<Integer, Task> listing = new LinkedHashMap<>();
         try (var reader = new BufferedReader(new InputStreamReader(process.getErrorStream()))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 String[] fields = line.split(" ", 3);
                 switch (fields[0]) {
                     case "BEGIN" -> listing.clear();
-                    case "PID" -> listing.put(Integer.parseInt(fields[1]), fields[2]);
+                    case "PID" -> {
+                        String[] stats = fields[2].split(" ", 2);
+                        listing.put(Integer.parseInt(fields[1]), new Task(stats[1], Long.parseLong(stats[0])));
+                    }
                     case "END" -> processes = Map.copyOf(listing);
                     default -> {
                         synchronized (this) {

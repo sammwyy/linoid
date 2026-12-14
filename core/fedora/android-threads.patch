@@ -20,3 +20,24 @@
 @@ -52,2 +51,0 @@
 -      INTERNAL_SYSCALL_CALL (set_robust_list, &self->robust_head,
 -			     sizeof (struct robust_list_head));
+--- a/sysdeps/unix/sysv/linux/tcgetattr.c
++++ b/sysdeps/unix/sysv/linux/tcgetattr.c
+@@ -24,2 +24,3 @@
+-  struct termios2 k_termios;
+-  long int retval = INLINE_SYSCALL_CALL (ioctl, fd, TCGETS2, &k_termios);
++  /* Android PTYs support the standard termios interface, not custom speeds.  */
++  struct termios2 k_termios = { 0 };
++  long int retval = INLINE_SYSCALL_CALL (ioctl, fd, TCGETS, &k_termios);
+--- a/sysdeps/unix/sysv/linux/tcsetattr.c
++++ b/sysdeps/unix/sysv/linux/tcsetattr.c
+@@ -71,6 +71,4 @@
+-  if (__ASSUME_TERMIOS2 ||
+-      k_termios.c_ospeed != k_termios.c_ispeed ||
+-      cbaud (k_termios.c_cflag) == __BOTHER)
+-    cmd += TCSETS2;
+-  else
+-    cmd += TCSETS;
++  if (k_termios.c_ospeed != k_termios.c_ispeed ||
++      cbaud (k_termios.c_cflag) == __BOTHER)
++    return INLINE_SYSCALL_ERROR_RETURN_VALUE (EINVAL);
++  cmd += TCSETS;

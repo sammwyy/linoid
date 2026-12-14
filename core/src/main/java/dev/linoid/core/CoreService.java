@@ -11,6 +11,7 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
@@ -18,13 +19,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class CoreService extends Service {
-    static final String INSTALL = "install", STRICT = "strict", AUTO = "auto", STOP = "stop";
+    static final String STRICT = "strict", AUTO = "auto", STOP = "stop";
     private static final String CHANNEL = "runtime";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private SharedPreferences history;
     private boolean destroyed;
-    private boolean stopping;
+    private volatile boolean stopping;
+    long startedAt;
     Fedora fedora;
     AndroidBridge bridge;
     volatile Diagnostics.Report report;
@@ -84,12 +86,16 @@ public final class CoreService extends Service {
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.mark).setOngoing(true).setContentIntent(open)
                 .setContentTitle("Linoid Core").setContentText(status);
-        if (!INSTALL.equals(mode)) {
-            PendingIntent stop = PendingIntent.getService(this, 0,
-                    new Intent(this, CoreService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
-            builder.addAction(new Notification.Action.Builder(null, "Stop", stop).build());
-        }
+        PendingIntent stop = PendingIntent.getService(this, 0,
+                new Intent(this, CoreService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        builder.addAction(new Notification.Action.Builder(null, "Stop", stop).build());
         return builder.build();
+    }
+
+    boolean paused() { return history.getBoolean("paused", false); }
+
+    boolean running() {
+        return mode != null && !stopping && session != null && session.ready && session.process.isAlive();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
@@ -100,23 +106,24 @@ public final class CoreService extends Service {
             return START_NOT_STICKY;
         }
         if (mode != null) return START_NOT_STICKY;
+        history.edit().putBoolean("paused", false).apply();
         session = null;
+        startedAt = 0;
         backend = null;
         selection = "";
         mode = action;
         stopping = false;
-        record(INSTALL.equals(mode) ? "Preparing Fedora root" : "Starting " + mode, true);
+        record(fedora.installed() ? "Starting" : "Preparing Fedora", true);
         startForeground(1, notification());
         worker.execute(() -> {
             try {
-                if (INSTALL.equals(action)) {
-                    fedora.install();
-                    main.post(() -> finish("Fedora root prepared"));
+                fedora.install();
+                if (stopping) {
+                    main.post(() -> finish("Stopped"));
                     return;
                 }
                 RuntimePolicy.Probe probe = report.probe();
                 RuntimePolicy.Backend selected = probe.choose(STRICT.equals(action));
-                if (selected == RuntimePolicy.Backend.ISOLATED) fedora.install();
                 launch(selected, probe.reason());
             } catch (IOException | RuntimeException e) {
                 main.post(() -> finish("Failed: " + e.getMessage()));
@@ -177,6 +184,7 @@ public final class CoreService extends Service {
     private void checkStartup(Session started, int remaining) {
         if (destroyed || stopping || session != started || mode == null) return;
         if (started.ready) {
+            startedAt = SystemClock.elapsedRealtime();
             record(backend == RuntimePolicy.Backend.ISOLATED ? "Running - isolated" : "Running - native console", true);
             startForeground(1, notification());
             send("P");
@@ -208,7 +216,8 @@ public final class CoreService extends Service {
     }
 
     void stopRuntime() {
-        if (mode == null || stopping || INSTALL.equals(mode)) return;
+        if (mode == null || stopping) return;
+        history.edit().putBoolean("paused", true).apply();
         stopping = true;
         record("Stopping", true);
         if (session != null) shutdown(session);

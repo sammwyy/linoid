@@ -48,3 +48,20 @@ fi
 make -C "$build" -j"${LINOID_JOBS:-$(nproc)}" lib > "$build/build.log"
 aarch64-linux-strip --strip-unneeded "$build/elf/ld.so" -o "$output/libcompat-loader.so"
 aarch64-linux-strip --strip-unneeded "$build/libc.so" -o "$output/libcompat-c.so"
+
+fetch ncurses-6.6.tar.gz 355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11 \
+    https://mirrors.kernel.org/gnu/ncurses/ncurses-6.6.tar.gz
+if [[ ! -f $build/ncurses-6.6/Makefile ]]; then
+    tar xf ncurses-6.6.tar.gz -C "$build"
+    (
+        cd "$build/ncurses-6.6"
+        # App UIDs cannot change filesystem credentials during terminfo lookup.
+        ac_cv_func_setfsuid=no CC=aarch64-linux-gcc LDFLAGS="-Wl,-z,max-page-size=65536" \
+            ./configure --host=aarch64-linux --build=x86_64-linux-gnu --with-build-cc=gcc \
+            --with-shared --without-normal --without-debug --with-termlib=tinfo \
+            --without-progs --without-tests --without-cxx --without-ada --without-manpages \
+            > configure.log
+    )
+fi
+make -C "$build/ncurses-6.6" -j"${LINOID_JOBS:-$(nproc)}" libs > "$build/ncurses.log"
+aarch64-linux-strip --strip-unneeded "$build/ncurses-6.6/lib/libtinfo.so.6" -o "$output/libcompat-tinfo.so"

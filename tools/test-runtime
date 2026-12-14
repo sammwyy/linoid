@@ -29,6 +29,11 @@ def session(mode, cwd, env):
             'Icat /proc/self/uid_map; grep CapEff /proc/self/status',
             'Isleep 30 & echo "child=$!"',
         ]
+    else:
+        commands += [
+            "Icd /; pwd; cat /etc/os-release; rpm -q bash; cd",
+            "I[[ $PWD == $HOME ]] && echo home-ok",
+        ]
     commands.append("Iexit 0")
     with subprocess.Popen([supervisor, mode], cwd=cwd, env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as result:
@@ -47,6 +52,7 @@ def session(mode, cwd, env):
         assert "\nconfined\n" in output
     else:
         assert f"UID={os.getuid()}" in output
+        assert "ID=fedora" in output and "bash-5." in output and "\nhome-ok\n" in output
 
 
 subprocess.run(["python3", repo / "core/fedora/package.py", arch, base], check=True)
@@ -62,7 +68,9 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     for lib in (assets / "libraries").read_text().split():
         (work / lib).symlink_to(payload / f"lib{lib}.so")
     common = {"LANG": "C", "TERM": "dumb", "PS1": "$ "}
-    session("console", work, dict(common, PAYLOAD=payload, LIBS=work, HOME=work,
+    home = root / "home/linoid"
+    home.mkdir()
+    session("console", home, dict(common, PAYLOAD=payload, LIBS=work, HOME=home, LINOID_ROOT=root,
                                   PATH="/nonexistent", LOADER=payload / "libloader.so",
                                   CONSOLE_RC=assets / "console.rc"))
     subprocess.run([supervisor, "probe"], check=True)

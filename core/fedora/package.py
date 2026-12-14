@@ -16,9 +16,12 @@ LAYERS = {
     "amd64": "3e497a8dd4de86a7e255f57ba2833d4ed5b37c1e3f39ec4afd59bca16ceccb95",
 }
 COMMANDS = ("ls cat sleep uname id head tail grep wc date mkdir touch cp mv rm stat sort cut tr printenv "
-            "basename dirname ln readlink realpath df du nproc seq chmod uniq paste sed tee rmdir tac")
+            "basename dirname ln readlink realpath df du nproc seq chmod uniq paste sed tee rmdir tac "
+            "tty stty arch base64 find env sha256sum md5sum")
 LIBS = ("libc.so.6 libtinfo.so.6 libcap.so.2 libselinux.so.1 libpcre2-8.so.0 "
-        "libattr.so.1 libacl.so.1 libgcc_s.so.1")
+        "libattr.so.1 libacl.so.1 libgcc_s.so.1 libm.so.6 libcrypto.so.3 "
+        "libbz2.so.1 liblua-5.4.so liblzma.so.5 libpopt.so.0 librpm.so.10 librpmio.so.10 "
+        "librpm_sequoia.so.1 libsqlite3.so.0 libssl.so.3 libstdc++.so.6 libz.so.1 libzstd.so.1")
 
 
 def layer(arch):
@@ -77,18 +80,17 @@ def package(arch, output, android):
         if not android:
             executable("loader", loader)
         executable("bash", "usr/bin/bash")
+        executable("rpm", "usr/bin/rpm")
         for name in LIBS.split():
-            if android and name == "libc.so.6":
+            if android and name in ("libc.so.6", "libtinfo.so.6"):
                 continue
             executable(name, "usr/lib64/" + name)
         (assets / "libraries").write_text(LIBS + "\n")
         with (assets / "console.rc").open("w") as rc:
-            rc.write('whoami() { if [[ -n $USER ]]; then printf "%s\\n" "$USER"; else id -u; fi; }\n')
-            rc.write('hostname() { if (( $# )); then echo "hostname is read-only" >&2; return 1; fi; uname -n; }\n')
+            rc.write(Path(__file__).with_name("console.bash").read_text())
             for name in COMMANDS.split():
                 executable(name, "usr/bin/" + name)
-                rc.write(f'{name}() {{ "$LOADER" --library-path "$LIBS" '
-                         f'--argv0 {name} "$PAYLOAD/lib{name}.so" "$@"; }}\n')
+                rc.write(f'{name}() {{ __fedora {name} "$@"; }}\n')
         (assets / "release").write_bytes(image.extractfile("usr/lib/os-release").read())
 
 
