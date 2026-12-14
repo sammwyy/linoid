@@ -19,7 +19,7 @@ static int under(const char *path, const char *base) {
     return !strncmp(path, base, len) && (!path[len] || path[len] == '/');
 }
 
-static const char *translate(const char *path, char *buffer) {
+__attribute__((visibility("hidden"))) const char *translate(const char *path, char *buffer) {
     if (!path || *path != '/') return path;
     while (path[1] == '/') ++path;
     const char *root = getenv("LINOID_ROOT");

@@ -41,6 +41,10 @@ def session(mode, cwd, env):
             "Iecho inside > /home/linoid/redirect; [[ -f redirect ]] && echo redirect-ok",
             "Irun gawk '/^ID=/ {print \"app-\" $0}' /etc/os-release",
             "I[[ -d /home/linoid && -f /usr/bin/dnf5 && ! -e /home/../../etc/passwd ]] && echo paths-ok",
+            "Iprintf '#!/usr/bin/env bash\\nprintf \"arg=<%%s>\\\\n\" \"$1\"; /usr/bin/grep ^ID= /etc/os-release\\n' > child; chmod +x child",
+            "I./child 'a b; $c'; env bash -c 'command arch && echo nested-ok'",
+            "Ienv missing_program || echo missing-$?",
+            "I./spawn",
         ]
     commands.append("Iexit 0")
     with subprocess.Popen([supervisor, mode], cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -66,6 +70,8 @@ def session(mode, cwd, env):
         assert "\nprotected-base\n" in output and "\nrejected-rpm\n" in output
         assert "RPM verification failed:" in output and not list(root.glob("tmp/linoid-dnf.*"))
         assert "\nredirect-ok\n" in output and "\napp-ID=fedora\n" in output and "\npaths-ok\n" in output
+        assert "\narg=<a b; $c>\nID=fedora\n" in output and "\nnested-ok\n" in output and "\nmissing-127\n" in output
+        assert "\nspawn-ok\n" in output
 
 
 subprocess.run(["python3", repo / "core/fedora/package.py", arch, base], check=True)
@@ -74,7 +80,7 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     supervisor = work / "supervisor"
     paths = work / "libpaths.so"
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-O2", "-std=c17", "-shared", "-fPIC",
-                    repo / "core/fedora/paths.c", "-ldl", "-o", paths], check=True)
+                    repo / "core/fedora/paths.c", repo / "core/fedora/exec.c", "-ldl", "-o", paths], check=True)
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-O2", "-std=c17",
                     src / "main/c/supervisor.c", "-o", supervisor], check=True)
     subprocess.run(["javac", "-d", work, src / "main/java/dev/linoid/core/RootImage.java",
@@ -86,6 +92,7 @@ with tempfile.TemporaryDirectory(dir=base) as work:
     common = {"LANG": "C", "TERM": "dumb", "PS1": "$ "}
     home = root / "home/linoid"
     home.mkdir()
+    subprocess.run(["cc", "-O2", src / "testHost/spawn.c", "-o", home / "spawn"], check=True)
     session("console", home, dict(common, PAYLOAD=payload, LIBS=work, HOME=home, LINOID_ROOT=root,
                                   PATH="/nonexistent", LOADER=payload / "libloader.so",
                                   CONSOLE_RC=assets / "console.rc", LINOID_PATHS=paths))

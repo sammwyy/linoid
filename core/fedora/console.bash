@@ -6,6 +6,10 @@ export DNF5_PLUGINS_DIR="$LINOID_ROOT/usr/lib64/dnf5/plugins"
 export CURL_CA_BUNDLE="$LINOID_ROOT/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
 export SSL_CERT_FILE="$CURL_CA_BUNDLE"
 export BASH_ENV="$CONSOLE_RC"
+if [[ -n ${LINOID_PATHS:-} && -z ${LINOID_PATH_READY:-} ]]; then
+    export PATH="$LIBS/bin:$LINOID_ROOT/opt/linoid/bin:$LINOID_ROOT/usr/local/bin:$LINOID_ROOT/usr/bin"
+    export LINOID_PATH_READY=1
+fi
 export LS_COLORS='di=01;34:ln=01;36:ex=01;32:or=01;31:*.rpm=01;35:*.gz=01;33:*.zip=01;33'
 
 # Keep the Android-compatible libc and terminfo first. Newly installed
