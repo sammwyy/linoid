@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Exercise the production supervisor, image extractor and Fedora shell on Linux."""
+
+import os
+from pathlib import Path
+import platform
+import subprocess
+import tempfile
+
+
+repo = Path(__file__).resolve().parents[1]
+src = repo / "core/src"
+arch, abi = {"x86_64": ("amd64", "x86_64"), "aarch64": ("arm64", "arm64-v8a")}[platform.machine()]
+base = repo / ".cache" / "host"
+assets = base / "assets"
+payload = base / "lib" / abi
+
+
+def session(mode, cwd, env):
+    commands = [
+        'Iecho "BASH=$BASH_VERSION UID=$UID"',
+        'Iuname -m; ls -d .; echo content > testfile; cat testfile',
+    ]
+    if mode == "isolated":
+        commands += [
+            'Icat /etc/os-release; rpm -q bash; dnf5 --version',
+            'Itest ! -e /system && test ! -e /host-marker && echo confined',
+            'Icat /proc/self/uid_map; grep CapEff /proc/self/status',
+            'Isleep 30 & echo "child=$!"',
+        ]
+    commands.append("Iexit 0")
+    with subprocess.Popen([supervisor, mode], cwd=cwd, env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as result:
+        result.stdin.write("\n".join(commands) + "\n")
+        result.stdin.flush()
+        result.wait(timeout=15)
+        output = result.stdout.read()
+        print(mode, output, result.stderr.read(), sep="\n")
+    assert result.returncode == 0 and "BASH=5." in output
+    assert "content\n" in output and platform.machine() in output
+    if mode == "isolated":
+        assert "UID=0" in output and "ID=fedora" in output
+        assert "CapEff:\t0000000000000000" in output
+        assert "bash-5." in output and "dnf5 version" in output
+        assert "\nconfined\n" in output
+    else:
+        assert f"UID={os.getuid()}" in output
+
+
+subprocess.run(["python3", repo / "core/fedora/package.py", arch, base], check=True)
+with tempfile.TemporaryDirectory(dir=base) as work:
+    work = Path(work)
+    supervisor = work / "supervisor"
+    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-O2", "-std=c17",
+                    src / "main/c/supervisor.c", "-o", supervisor], check=True)
+    subprocess.run(["javac", "-d", work, src / "main/java/dev/linoid/core/RootImage.java",
+                    src / "testHost/Extract.java"], check=True)
+    root = work / "root"
+    subprocess.run(["java", "-cp", work, "dev.linoid.core.Extract", assets / "fedora.zip", root], check=True)
+    for lib in (assets / "libraries").read_text().split():
+        (work / lib).symlink_to(payload / f"lib{lib}.so")
+    common = {"LANG": "C", "TERM": "dumb", "PS1": "$ "}
+    session("console", work, dict(common, PAYLOAD=payload, LIBS=work, HOME=work,
+                                  PATH="/nonexistent", CONSOLE_RC=assets / "console.rc"))
+    subprocess.run([supervisor, "probe"], check=True)
+    (root / "host-marker").symlink_to(supervisor)
+    session("isolated", root, dict(common, HOME="/root", PATH="/usr/bin"))
+    with subprocess.Popen([supervisor, "isolated"], cwd=root, env=dict(common, HOME="/root", PATH="/usr/bin"),
+                          stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        assert process.stderr.readline().startswith("SHELL ")
+        process.stdin.write("Isleep 60 &\nR/usr/bin/true\nP\n")
+        process.stdin.flush()
+        assert process.stderr.readline().startswith("RUN ")
+        assert process.stderr.readline() == "BEGIN\n"
+        assert any(line.startswith("PID ") for line in iter(process.stderr.readline, "END\n"))
+        process.stdin.write("Q\n")
+        process.stdin.flush()
+        assert process.wait(timeout=5) == 0

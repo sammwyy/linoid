@@ -2,6 +2,11 @@ plugins {
     id 'com.android.application' version '8.9.1'
 }
 
+def hostTest = providers.gradleProperty('x86Test').isPresent()
+def abi = hostTest ? 'x86_64' : 'arm64-v8a'
+def triple = hostTest ? 'x86_64' : 'aarch64'
+if (hostTest) layout.buildDirectory = file('build/x86Test')
+
 android {
     namespace 'dev.linoid.core'
     compileSdk 35
@@ -12,11 +17,48 @@ android {
         targetSdk 35
         versionCode 1
         versionName '0.1.0'
-        ndk { abiFilters 'arm64-v8a' }
+        ndk { abiFilters abi }
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    sourceSets.main {
+        assets.srcDir layout.buildDirectory.dir('fedora/assets')
+        jniLibs.srcDirs layout.buildDirectory.dir('fedora/lib'), layout.buildDirectory.dir('native')
+    }
+    packaging.jniLibs {
+        useLegacyPackaging = true
+        keepDebugSymbols += ['**/*.so']
+    }
+    androidResources.noCompress += 'zip'
+}
+
+def ndk = System.getenv('ANDROID_NDK_HOME') ?: "${System.getenv('ANDROID_HOME')}/ndk/android-ndk-r26d"
+def clang = file("$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/${triple}-linux-android34-clang")
+
+tasks.register('supervisor', Exec) {
+    def source = file('src/main/c/supervisor.c')
+    def binary = layout.buildDirectory.file("native/$abi/libsupervisor.so").get().asFile
+    inputs.files source, clang, file("$ndk/source.properties")
+    outputs.file binary
+    doFirst { binary.parentFile.mkdirs() }
+    commandLine clang, '-std=c17', '-O2', '-Wall', '-Wextra', '-Werror', '-fPIE', '-pie',
+            '-Wl,-z,max-page-size=16384', source, '-o', binary
+}
+
+tasks.register('fedora', Exec) {
+    def script = file('fedora/package.py')
+    def output = layout.buildDirectory.dir('fedora').get().asFile
+    inputs.file script
+    outputs.dir output
+    commandLine 'python3', script, hostTest ? 'amd64' : 'arm64', output
+}
+
+tasks.named('preBuild') { dependsOn 'fedora', 'supervisor' }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
 }

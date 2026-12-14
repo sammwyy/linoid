@@ -31,9 +31,12 @@
 
 ## Development loop
 
-- Use Linux, JDK 21 and `ANDROID_HOME` with SDK 35. Use the checked-in wrapper:
+- Use the Linux SDK, Python and NDK versions in `README.md`. Use the checked-in wrapper:
   `./gradlew :core:assembleDebug`, `./gradlew :core:testDebugUnitTest :core:lintDebug`.
   Build the affected component, not the whole tree. Do not routinely clean.
+- Run `tools/test-runtime` as an unprivileged Linux user with a C compiler
+  and user namespaces. It fetches the pinned native host image and exercises
+  the actual supervisor and Java extractor. Do not use `sudo` to fix failures.
 - For Android changes run `adb devices -l`, select the authorized target with
   `ANDROID_SERIAL` if necessary and use `./gradlew :core:installDebug`.
   Inspect logs and test on Android 15 ARM64. Exercise startup, shell, process
