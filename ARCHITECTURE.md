@@ -115,8 +115,13 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   RPM's test and install use the extracted database without scripts,
   triggers, capabilities or plugins. `rpm-path.c` is loaded only by the
   RPM helper: directory ancestors that permit search but not reading
-  can be traversed using `O_PATH` without listing them. This is not a
-  filesystem security boundary or a way to obtain system privileges.
+  can be traversed using `O_PATH` without listing them. If storage refuses
+  hard links between RPM 6 staging names, the helper exclusively creates
+  independent destinations. RPM writes and verifies the first inode after
+  requesting links, so copies must wait for the final `futimens` call.
+  This relies on RPM 6's unpack order, supports up to 256 deferred copies
+  per group and does not emulate shared inodes. It is not a filesystem
+  security boundary or a way to obtain system privileges.
 - `NameResolver` serves bounded forward lookups on a per-console local
   socket, checking peer UID. `resolver.c` supplies glibc NSS callbacks.
   Android handles network selection and private DNS. The app now requests

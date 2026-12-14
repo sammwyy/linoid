@@ -79,6 +79,25 @@ installed both `fastfetch-2.68.1-1.fc44.aarch64` and its dependency
 `yyjson-0.12.0-2.fc44.aarch64`. `fastfetch --version` and the kernel,
 uptime and memory modules ran on the phone.
 
+### Development packages
+
+On this phone, `dnf install -y python3 make` initially left the Python
+executable installed without its library. RPM could not create hard links
+in `tzdata` and `python3-libs`; `dnf check` reported two missing requirements.
+After adding the RPM staging fallback, installing `python3-libs tzdata`
+completed and `dnf check` exited 0. The installed Accra time zone file
+matched the SHA-256 in the `tzdata-2026f-1.fc44` RPM. In a disposable
+x86-64 transaction, forcing `linkat` to return EPERM produced distinct
+inodes and identical expected digests for Accra and Abidjan.
+
+GNU Make 4.4.1 ran a recipe invoking Python 3.14.10 on ARM64. Python
+imported `ssl`, read Fedora's `/etc/os-release` and ran `arch` through
+`subprocess.check_output`, returning `aarch64`. The host also ran Python
+from Make with a Fedora `TMPDIR`. No pip, venv, GCC, Node or Neovim
+workflow was validated. On x86-64, `dnf install --assumeno` rejected
+`git-core` and a `nano` dependency for relative parent links, and `tmux`
+for RPM scriptlets. These checks did not install those packages.
+
 ### Android integration
 
 With the ARM64 path library enabled, `fastfetch -l none -s os:kernel`
