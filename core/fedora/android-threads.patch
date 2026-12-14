@@ -20,6 +20,14 @@
 @@ -52,2 +51,0 @@
 -      INTERNAL_SYSCALL_CALL (set_robust_list, &self->robust_head,
 -			     sizeof (struct robust_list_head));
+--- a/sysdeps/unix/sysv/linux/isatty.c
++++ b/sysdeps/unix/sysv/linux/isatty.c
+@@ -22 +22 @@
+-   TCGETS2 ioctl into a dummy buffer without parsing the result. */
++   TCGETS ioctl into a dummy buffer without parsing the result. */
+@@ -27 +27 @@
+-  return INLINE_SYSCALL_CALL (ioctl, fd, TCGETS2, &k_termios) == 0;
++  return INLINE_SYSCALL_CALL (ioctl, fd, TCGETS, &k_termios) == 0;
 --- a/sysdeps/unix/sysv/linux/tcgetattr.c
 +++ b/sysdeps/unix/sysv/linux/tcgetattr.c
 @@ -24,2 +24,3 @@

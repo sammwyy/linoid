@@ -204,13 +204,17 @@ then on denied access to `/proc/stat`. Exporting the missing symbol
 without matching the ncursesw build still crashed during terminal setup.
 With the paired libraries and restricted procfs fallback, the monitor
 showed eight changing CPU meters, memory, load, uptime and visible tasks.
-`q` exited with status 0. These meters are estimates, not a comparison
+`q` exited with status 0. A separate PTY test exposed a fixed 80x24
+layout even when `stty size` reported the right dimensions. glibc 2.43
+used `TCGETS2` in `isatty` independently of `tcgetattr`. With `TCGETS`
+in both, htop redrew after a resize from 90x30 to 160x28 using the updated
+APK libraries on the Xiaomi. These meters are estimates, not a comparison
 against privileged system counters.
 
 To reproduce, install `htop` from Packages and start Core. Select the
 debug device with `ANDROID_SERIAL` and run `tools/check-htop`. It uses
 `run-as` with the installed supervisor, library links and Bash in a
-separate PTY. It checks that the task header renders and `q` exits
+separate PTY. It checks that the task header redraws after resize and `q` exits
 successfully; it does not exercise WebView input or screen rendering.
 
 ### Native console packages

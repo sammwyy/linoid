@@ -115,7 +115,8 @@ Java sources live under `core/src/main/java/dev/linoid/core/`.
   on older Android kernels. On API 29-34 or without an API snapshot,
   `statx` uses glibc's `fstatat` fallback and reports only basic metadata.
   This conservative cutoff is not a kernel version test. Process-shared robust mutexes
-  are unsupported. The compatibility build uses standard termios, and
+  are unsupported. The compatibility build uses standard termios for
+  `isatty` as well as `tcgetattr` so ncurses can detect and resize its PTY, and
   matching ncursesw and tinfo libraries without optional filesystem
   credential changes. They share private ABI state. `console.bash`
   maps selected file operands and exposes RPM queries against the extracted

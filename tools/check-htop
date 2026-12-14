@@ -19,7 +19,7 @@ test -f "$root/opt/linoid/bin/htop" || { echo 'Install htop first' >&2; exit 1; 
 test -f "$libs/console.rc" || { echo 'Start Core first' >&2; exit 1; }
 # Android's install path may contain '=' which toybox env treats as an assignment.
 cd "$payload"
-exec env -i HOME="$libs" HTOPRC=/dev/null PATH=/nonexistent LANG=C.UTF-8 \
+exec env -i HOME="$libs" HISTFILE= HTOPRC=/dev/null PATH=/nonexistent LANG=C.UTF-8 \
     LINOID_ROOT="$root" LINOID_ANDROID_API="$(getprop ro.build.version.sdk)" \
     GLIBC_TUNABLES=glibc.pthread.rseq=0 TERM=xterm-256color TERMINFO="$root/usr/share/terminfo" \
     LOCPATH="$root/usr/lib/locale" LOADER="$payload/libcompat-loader.so" PAYLOAD="$payload" \
@@ -47,10 +47,14 @@ with subprocess.Popen(["adb", "shell", "-T", "run-as dev.linoid.core sh -c " + s
         session.stdin.write(b"W30 90\nIhtop; printf 'exit=%d\\n' $?\n")
         session.stdin.flush()
         wait_for(b"Tasks:")
-        session.stdin.write(b"W24 60\nK71\n")
+        # Require a redraw, not just an exit from a fixed 80x24 screen.
+        session.stdin.write(b"W28 160\n")
+        session.stdin.flush()
+        wait_for(b"Tasks:")
+        session.stdin.write(b"K71\n")
         session.stdin.flush()
         wait_for(b"exit=0")
-        print("Fedora htop rendered the task list and returned to Bash on q")
+        print("Fedora htop rendered, redrew on PTY resize and returned to Bash on q")
     finally:
         if session.poll() is None:
             session.communicate(b"Q\n", timeout=8)
